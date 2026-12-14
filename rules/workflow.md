@@ -44,7 +44,7 @@
 部品の更新の道具（Dependabot）は、出たばかりの版を 7 日待ってから PR を出す（[部品の取り込み](safety.md#部品の取り込み)）。AI レビューのラベルが付いて出るようにし、ふつうの PR と同じ流れで検査とレビューを通す。
 
 - **見分け方と OK が要るか:** [PR に書くこと](approval.md#pr-に書くこと) にある。本文に「SilMo さんの OK」の欄はないので、変わったファイルと上がる版から [OK が要る変更](approval.md#ok-が要る変更) に当てはめる
-- **手で push したとき:** Dependabot のほかの人が、コミットを足す、rebase する、ぶつかりを直して force push するなど、ブランチに手で push したら、ふつうの PR として本文に「SilMo さんの OK」の欄を書く
+- **手で push したとき:** Dependabot のほかの人が、コミットを足す、rebase する、ぶつかりを直して force push するなど、ブランチに手で push したときの扱いは [PR に書くこと](approval.md#pr-に書くこと) のとおり
 - **ブランチを最新にするとき:** 画面の「Update branch」ではなく、PR に `@dependabot rebase` とコメントして Dependabot に作り直させる。ほかの人が push したあとは `@dependabot rebase` が断られるので、`@dependabot recreate` で作り直させる。作り直したあとのコミットがすべて Dependabot のものなら、また Dependabot の PR として扱う。`recreate` は手で入れた変更を上書きするので、残したい手の変更があるときは使わず、ふつうの PR のまま扱う
 - **Dependabot が自分で push したとき:** ほかの PR とぶつかって作り直したとき、まとめた PR に新しい版を足したとき、`@dependabot rebase` や `@dependabot recreate` で作り直させたときは、AI レビューがやり直さない。中身が変わることもあり、マージの条件は最新のコミットへのレビューなので、マージの前に AI レビューのラベルを外して付け直す。レビューが始まっていないときも同じ
 - **マージしない更新:** 理由をコメントに書いてから閉じる

@@ -33,9 +33,6 @@ gh api "repos/silmo-yokohama/ai-review/contents/rules/README.md?ref=v1" -H "Acce
 
 ## いつでも守ること
 
-- main に直接 push しない。アプリの変更はすべて PR を通す
-- 仕様書には現行の仕様だけを書く。コードと仕様書がずれる変更は、同じ PR で両方を直す
-- 契約中のサブスクの料金と、無料の枠の外でお金がかかるものは使わない
-- 鍵やトークンをリポジトリと画面に置かない
-- 個人的なこと（家族の好みや体のことなど）を、画面とリポジトリに書かない
+共通の決まりのうち、特に [変更の進め方](https://github.com/silmo-yokohama/ai-review/blob/v1/rules/workflow.md)、[仕様書の決まり](https://github.com/silmo-yokohama/ai-review/blob/v1/rules/docs.md#仕様書の決まり)、[安全とお金](https://github.com/silmo-yokohama/ai-review/blob/v1/rules/safety.md) を守る。このリポジトリだけのものは次のとおり。
+
 - {このリポジトリだけのもの}

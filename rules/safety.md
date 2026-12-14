@@ -21,7 +21,7 @@
 
 - 部品の更新は、部品の更新の道具（Dependabot）が出す PR で行う。出たばかりの版は 7 日待ってから出す（`cooldown`）
 - 部品の版は固定する（npm なら `.npmrc` の `save-exact`）
-- 部品を取り込むときに、部品のインストールスクリプトを動かさない（npm なら `--ignore-scripts`）。CI や AI レビューの環境で、乗っ取られた版の中身が動かないようにするため。動かさないと使えない部品は、理由を書いて各リポジトリの決まりで例外にする
-- GitHub Actions の部品は、GitHub 公式（`actions/`）ならタグでよい。それ以外の作者のものは、タグを付け替えられても中身が変わらないよう、コミットの SHA で固定し、版を注記する。例外は、同じ持ち主の silmo-yokohama/ai-review で、大きい版のタグ（`@v1`）で呼ぶ
+- 部品を取り込むときに、部品のインストールスクリプトを動かさない（npm なら `--ignore-scripts`）。CI や AI レビューの環境で、乗っ取られた版の中身が動かないようにするため。動かさないと使えない部品は、理由を書き、SilMo さんの OK を得て（[OK が要る変更](approval.md#ok-が要る変更) の 5）、各リポジトリの決まりで例外にする
+- GitHub Actions の部品は、GitHub 公式（`actions/`）ならタグでよい。それ以外の作者のもの（silmo-yokohama のものを含む）は、タグを付け替えられても中身が変わらないよう、コミットの SHA で固定し、版を注記する。例外は silmo-yokohama/ai-review だけで、大きい版のタグ（`@v1`）で呼ぶ
 - ワークフローの checkout には `persist-credentials: false` を付け、あとのステップに GitHub のトークンを残さない
 - ワークフローの `permissions` は、要るものだけを書く

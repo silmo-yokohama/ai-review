@@ -1,16 +1,16 @@
 # 文書の地図
 
-このリポジトリの文書は、ここに並べたものが正本。Claude Doc やチャットに同じ話が残っていても、食い違ったらリポジトリを正とする。置き方と書き方の決まりは、共通の [文書と決定記録の決まり](https://github.com/silmo-yokohama/ai-review/blob/v1/rules/docs.md) にある。
+このリポジトリの文書は、ここに並べたものが正本。置き場所の意味と書き方の決まりは、共通の [文書と決定記録の決まり](https://github.com/silmo-yokohama/ai-review/blob/v1/rules/docs.md#文書の置き方) にある。
 
 ## 一覧
 
-| 置き場所                          | 中身                                                        |
-| --------------------------------- | ----------------------------------------------------------- |
-| [specs/](specs/)                  | 仕様書。今の作りだけを書く                                  |
-| [roadmap.md](roadmap.md)          | 作る順番、確かめること、未決のこと                          |
-| [development/](development/)      | このリポジトリだけの進め方と品質の決まり、AI レビューの設定 |
-| [operations/](operations/)        | 環境とサービス、鍵の置き場所、運用の手順                    |
-| [decisions/](decisions/README.md) | 決定記録。何をなぜ決めたか                                  |
-| [archive/](archive/)              | 今の仕様ではない、当時の記録                                |
+| 置き場所                          | このリポジトリでの中身 |
+| --------------------------------- | ---------------------- |
+| [specs/](specs/)                  | {…}                    |
+| [roadmap.md](roadmap.md)          | {…}                    |
+| [development/](development/)      | {…}                    |
+| [operations/](operations/)        | {…}                    |
+| [decisions/](decisions/README.md) | {…}                    |
+| [archive/](archive/)              | {…}                    |
 
-<!-- 使わない置き場所は、行ごと消す -->
+<!-- 使わない置き場所は、行ごと消す。中身の欄は、このリポジトリで何があるかを書く。置き場所の意味は書かない -->

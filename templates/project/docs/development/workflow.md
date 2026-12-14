@@ -12,7 +12,7 @@
 
 ## OK が要る変更の当てはめ
 
-共通の [OK が要る変更](https://github.com/silmo-yokohama/ai-review/blob/v1/rules/approval.md#ok-が要る変更) が、このリポジトリでどれに当たるか。ここに書くものは共通の一覧に足すもので、ゆるめることはできない。
+共通の [OK が要る変更](https://github.com/silmo-yokohama/ai-review/blob/v1/rules/approval.md#ok-が要る変更) が、このリポジトリでどれに当たるか。ここに書くものは共通の一覧に足すもので、ゆるめることはできない。当てはめは例で、書いたものに当たらなくても、共通の一覧の言葉に当たる変更は OK を待つ。
 
 - **画面を描く部品:** {例: `next`、`react`、`tailwindcss`}
 - **migration:** {例: `supabase/migrations/`}
