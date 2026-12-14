@@ -1,0 +1,21 @@
+# 仕様: README.md
+# このリポジトリ自体の PR も、出ている版（@v1）の仕組みでレビューする。
+# PR のブランチの再利用ワークフローではなく、出ている版を呼ぶので、PR が自分のレビューを緩められない。
+# ラベルは使わず、下書きでない PR すべてをレビューする。
+# 手で流す再レビューは入れない（infra の役割の条件にこのリポジトリの main を載せていないため）。
+name: AI review
+
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review, synchronize]
+
+permissions: {}
+
+jobs:
+  review:
+    uses: silmo-yokohama/ai-review/.github/workflows/review.yml@v1
+    permissions:
+      contents: read
+      pull-requests: write
+      checks: read
+      id-token: write
