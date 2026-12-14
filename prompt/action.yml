@@ -1,0 +1,44 @@
+# 仕様: README.md
+# 共通のレビューの手順（review-prompt.md）に、対象のリポジトリと PR の番号を添えて出す。
+# 呼び出し元のリポジトリの GitHub のトークンでは、この非公開のリポジトリを checkout できない。
+# action として使うと、GitHub がこのリポジトリの中身ごと取り込むので、手順のファイルを読める。
+# 再利用ワークフロー（.github/workflows/review.yml）から、同じ版のタグで呼ぶ。
+name: AI review prompt
+description: 共通のレビューの手順を、対象のリポジトリと PR の番号を添えて出す
+
+inputs:
+  repository:
+    description: 対象のリポジトリ（owner/name）
+    required: true
+  pr-number:
+    description: 対象の PR の番号
+    required: true
+  manual:
+    description: Actions から手で流した再レビューなら true
+    required: true
+
+outputs:
+  text:
+    description: まとめ役に渡す手順の全文
+    value: ${{ steps.read.outputs.text }}
+
+runs:
+  using: composite
+  steps:
+    - id: read
+      shell: bash
+      run: |
+        if [ "${MANUAL}" = "true" ]; then manual="はい"; else manual="いいえ"; fi
+        {
+          echo "text<<REVIEW_PROMPT_EOF"
+          echo "リポジトリ: ${REPOSITORY}"
+          echo "PR の番号: ${PR_NUMBER}"
+          echo "手で流した再レビュー: ${manual}"
+          echo
+          cat "${GITHUB_ACTION_PATH}/review-prompt.md"
+          echo "REVIEW_PROMPT_EOF"
+        } >> "$GITHUB_OUTPUT"
+      env:
+        REPOSITORY: ${{ inputs.repository }}
+        PR_NUMBER: ${{ inputs.pr-number }}
+        MANUAL: ${{ inputs.manual }}

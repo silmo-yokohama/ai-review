@@ -1,0 +1,137 @@
+# 仕様: README.md
+# 開発リポジトリの PR を、Claude Code の公式の Action でレビューする再利用ワークフロー。
+# 各リポジトリの .github/workflows/ai-review.yml から、版のタグ（@v1 など）で呼ぶ。ひな形は templates/ai-review.yml。
+# きっかけ（PR のイベントと手で流す再レビュー）は呼び出し元で決め、ここではレビューするかどうかを決めて回す。
+# - label を渡したリポジトリは、そのラベルが付いた下書きでない PR だけをレビューする。空なら下書きでない PR すべて
+# - Dependabot が自分で push したとき（作り直し、まとめた PR への版の追加）は動かない。マージの前にラベルを付け直す
+# - 指摘に理由を返しただけで push する直しがないときは、呼び出し元の Actions から PR の番号を渡して手で流す（main からだけ）。
+#   手で流したときは、同じコミットへのレビューがあっても、返した理由を読んでレビューし直す
+# 認証は SilMo さんのサブスクの OAuth トークン。トークンは AWS のパラメータストアに 1 つだけ置き、
+# 動くたびに OIDC で AWS にログインして読む（AWS の役割と、トークンの置き方と入れ替え方は silmo-yokohama/infra）。
+name: AI review
+
+on:
+  workflow_call:
+    inputs:
+      label:
+        description: レビューする PR に付いているはずのラベル。空なら下書きでない PR すべて
+        type: string
+        default: ""
+      extra-allowed-tools:
+        description: 共通の道具に足して使ってよい道具（Claude Code の --allowedTools の形、カンマ区切り）。検査のコマンドなど
+        type: string
+        default: ""
+
+permissions: {}
+
+jobs:
+  review:
+    # 手で流すのは main からだけにする。間違えてほかのブランチから流したときの止め。
+    # 手で流すと、選んだブランチの呼び出し元のワークフローがそのまま動くので、この if は守りの境目ではない。
+    # ほかのブランチから手で流した実行にトークンを渡さないのは、infra の役割の条件（sub）のほう
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+      || (github.event_name == 'pull_request'
+          && !github.event.pull_request.draft
+          && (inputs.label == '' || contains(github.event.pull_request.labels.*.name, inputs.label))
+          && (github.event.action != 'labeled' || (inputs.label != '' && github.event.label.name == inputs.label))
+          && !(github.event.action == 'synchronize' && github.actor == 'dependabot[bot]'))
+    concurrency:
+      # 同じ PR で新しく動いたら、前のレビューを止めて新しいほうだけを回す。
+      # レビューに使うラベル以外が付いたとき（Dependabot の dependencies など）と、Dependabot が自分で push したときと、
+      # main 以外から手で流したときは別のグループにし、動いているレビューを止めないようにする
+      group: ai-review-${{ github.repository }}-${{ github.event.pull_request.number || github.event.inputs.pr_number }}-${{ github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main' && 'other-dispatch' || github.event.action == 'labeled' && github.event.label.name != inputs.label && format('other-{0}', github.event.label.name) || github.event.action == 'synchronize' && github.actor == 'dependabot[bot]' && 'other-dependabot-push' || 'review' }}
+      cancel-in-progress: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # GitHub への書き込みは PR へのレビューだけにする。コードは push できない。
+    # 呼び出し元のジョブも同じ権限を渡す（ここでは呼び出し元より広くできない）
+    permissions:
+      contents: read
+      pull-requests: write
+      checks: read
+      id-token: write # AWS へのログインに使う
+    steps:
+      # 手で流したときも、呼び出し元のリポジトリから出た、開いていて下書きでない PR だけをレビューする。
+      # label を渡したリポジトリでは、そのラベルが付いていることも確かめる。
+      # PR のイベントと違い、フォークからの PR を AWS へのログインで止める守りを通らないので、ここで止める
+      - name: 手で流した PR を確かめる
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          if ! pr="$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}")"; then
+            echo "::error::PR #${PR_NUMBER} を読めなかった。番号を確かめる"
+            exit 1
+          fi
+          reason="$(jq -r --arg repo "${GITHUB_REPOSITORY}" --arg label "${LABEL}" '
+            if .head.repo.full_name != $repo then "このリポジトリから出た PR ではない"
+            elif .state != "open" then "閉じている"
+            elif .draft then "下書きになっている"
+            elif $label != "" and ([.labels[].name] | index($label)) == null then "\($label) ラベルが付いていない"
+            else "" end' <<< "${pr}")"
+          if [ -n "${reason}" ]; then
+            echo "::error::PR #${PR_NUMBER} は${reason}ので、レビューしない"
+            exit 1
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.inputs.pr_number }}
+          LABEL: ${{ inputs.label }}
+
+      # 呼び出し元のリポジトリを base（手で流したときは main）で取り出す。PR のブランチは、まとめ役が手順どおりに取り出す
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.base.sha || github.sha }}
+          fetch-depth: 1
+          persist-credentials: false
+
+      # 共通の手順は、このリポジトリの同じ版から読む。PR のブランチからは読まないので、PR が自分のレビューの手順を緩められない。
+      # 版を上げるときは、このタグも合わせて上げる（README.md の版の決まり）
+      - name: レビューの手順を読む
+        id: prompt
+        uses: silmo-yokohama/ai-review/prompt@v1
+        with:
+          repository: ${{ github.repository }}
+          pr-number: ${{ github.event.pull_request.number || github.event.inputs.pr_number }}
+          manual: ${{ github.event_name == 'workflow_dispatch' }}
+
+      # GitHub 以外の作者の Action は、付け替えられるタグではなくコミットで固定する
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          # この役割にできるのは、トークンのパラメータ 1 つを読むことだけ
+          role-to-assume: arn:aws:iam::075811547254:role/github-actions-claude-code
+          aws-region: ap-northeast-1
+
+      - name: トークンを読む
+        run: |
+          token=$(aws ssm get-parameter --name /github-actions/claude-code-oauth-token --with-decryption --query Parameter.Value --output text)
+          echo "::add-mask::$token"
+          # 値は出さずに形だけ確かめる。貼り間違い（途中で切れた、空白が混じった）をここで見つける
+          case "$token" in
+            *[[:space:]]*) echo "::error::トークンに空白か改行が混じっている（${#token} 文字）"; exit 1 ;;
+            sk-ant-oat*sk-ant-oat*) echo "::error::トークンが 2 回続けて貼られている（${#token} 文字）"; exit 1 ;;
+            sk-ant-oat*) echo "トークンの形は正しい（${#token} 文字）" ;;
+            *) echo "::error::トークンが sk-ant-oat で始まっていない（${#token} 文字）"; exit 1 ;;
+          esac
+          echo "CLAUDE_CODE_OAUTH_TOKEN=$token" >> "$GITHUB_ENV"
+
+      - name: 使ってよい道具を決める
+        id: tools
+        run: |
+          tools="Read,Glob,Grep,Write,Agent,Task,Bash(gh api:*),Bash(git fetch:*),Bash(git checkout:*),Bash(git rev-parse:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*)"
+          if [ -n "${EXTRA}" ]; then tools="${tools},${EXTRA}"; fi
+          echo "list=${tools}" >> "$GITHUB_OUTPUT"
+        env:
+          EXTRA: ${{ inputs.extra-allowed-tools }}
+
+      - uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
+        with:
+          claude_code_oauth_token: ${{ env.CLAUDE_CODE_OAUTH_TOKEN }}
+          # Claude の GitHub アプリではなく、このジョブの権限に絞ったトークンで動かす
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          # Dependabot は PR を出すときにラベルを付けるので、Dependabot が始めた実行も通す
+          allowed_bots: dependabot[bot]
+          prompt: ${{ steps.prompt.outputs.text }}
+          # モデルはサブスクで使えるものから選ぶ。変えるときは --model を書き換える
+          claude_args: |
+            --model opus
+            --allowedTools "${{ steps.tools.outputs.list }}"
