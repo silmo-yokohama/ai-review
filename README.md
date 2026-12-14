@@ -1,20 +1,25 @@
 # ai-review
 
-SilMo さんの開発リポジトリで共有する AI レビューの仕組み。PR を、GitHub Actions で動く Claude Code の公式の Action が、まとめ役 1 人と観点ごとの担当 5 人でレビューする。共通の手順とワークフローはこのリポジトリで一元管理し、リポジトリごとの前提と観点は各リポジトリの `.github/ai-review.md` に書く。
+SilMo さんの開発リポジトリで共有する AI レビューの仕組みと、開発の共通の決まり。
 
-infra（silmo-yokohama/infra）は性質が違うので、この仕組みを使わず、自分のリポジトリに個別の手順を持つ。
+- **AI レビュー:** PR を、GitHub Actions で動く Claude Code の公式の Action が、まとめ役 1 人と観点ごとの担当 5 人でレビューする。共通の手順とワークフローはこのリポジトリで一元管理し、リポジトリごとの前提と観点は各リポジトリの `.github/ai-review.md` に書く
+- **開発の共通の決まり:** 役割と決定権、SilMo さんの OK が要る範囲、PR とマージの流れ、文書と決定記録、安全とお金、品質の共通の部分を [rules/](rules/README.md) に置く。各リポジトリは写さずに `v1` で指し、技術で違うところとそのリポジトリだけの決まりだけを持つ
+
+infra（silmo-yokohama/infra）は性質が違うので、どちらも使わず、自分のリポジトリに個別の手順と決まりを持つ。
 
 ## 作り
 
-| 部分                             | 置き場所                                                     | 中身                                                         |
-| -------------------------------- | ------------------------------------------------------------ | ------------------------------------------------------------ |
-| 共通の手順                       | [prompt/review-prompt.md](prompt/review-prompt.md)           | 指摘のレベル、マージ可かどうか、担当と観点、手順、出力の形   |
-| 手順を渡す action                | [prompt/action.yml](prompt/action.yml)                       | 共通の手順に、対象のリポジトリと PR の番号を添えて出す       |
-| 動かす設定（再利用ワークフロー） | [.github/workflows/review.yml](.github/workflows/review.yml) | レビューするかどうか、権限、AWS へのログイン、使ってよい道具 |
-| 指摘を受けた AI の応え方         | [docs/handling-findings.md](docs/handling-findings.md)       | 妥当かどうかの確かめ方、返信の形、手で流す再レビュー         |
-| 呼び出し口のひな形               | [templates/ai-review.yml](templates/ai-review.yml)           | 各リポジトリの `.github/workflows/ai-review.yml`             |
-| リポジトリだけの部分のひな形     | [templates/ai-review.md](templates/ai-review.md)             | 各リポジトリの `.github/ai-review.md`                        |
-| 決めたこと                       | [docs/decisions.md](docs/decisions.md)                       | なぜこの形にしたか                                           |
+| 部分                             | 置き場所                                                     | 中身                                                                 |
+| -------------------------------- | ------------------------------------------------------------ | -------------------------------------------------------------------- |
+| 共通の手順                       | [prompt/review-prompt.md](prompt/review-prompt.md)           | 指摘のレベル、マージ可かどうか、担当と観点、手順、出力の形           |
+| 手順を渡す action                | [prompt/action.yml](prompt/action.yml)                       | 共通の手順に、対象のリポジトリ、PR の番号、OK が要る範囲を添えて出す |
+| 動かす設定（再利用ワークフロー） | [.github/workflows/review.yml](.github/workflows/review.yml) | レビューするかどうか、権限、AWS へのログイン、使ってよい道具         |
+| 指摘を受けた AI の応え方         | [docs/handling-findings.md](docs/handling-findings.md)       | 妥当かどうかの確かめ方、返信の形、手で流す再レビュー                 |
+| 開発の共通の決まり               | [rules/](rules/README.md)                                    | 役割、OK が要る範囲（まとめ役にも渡す）、流れ、文書、安全、品質      |
+| 呼び出し口のひな形               | [templates/ai-review.yml](templates/ai-review.yml)           | 各リポジトリの `.github/workflows/ai-review.yml`                     |
+| リポジトリだけの部分のひな形     | [templates/ai-review.md](templates/ai-review.md)             | 各リポジトリの `.github/ai-review.md`                                |
+| 新しいプロジェクトのひな形       | [templates/project/](templates/project/README.md)            | AGENTS.md、文書の地図、リポジトリだけの決まりの型、PR のひな形       |
+| 決定記録                         | [docs/decisions/](docs/decisions/README.md)                  | なぜこの形にしたか                                                   |
 
 各リポジトリに置くのは、呼び出し口の `.github/workflows/ai-review.yml` と、`.github/ai-review.md`（先に読む文書、担当を回すとき、リポジトリだけの観点、検査のコマンド）だけ。レビューの前提を書いた文書など、`.github/ai-review.md` が指す文書は、そのリポジトリに置く。
 
@@ -25,7 +30,7 @@ infra（silmo-yokohama/infra）は性質が違うので、この仕組みを使�
 - 同じ PR で新しく始まると、前のレビューは止まり、新しいほうだけが動く。同じコミットをもう一度レビューすることはしない
 - 指摘に理由を返しただけで push する直しがないときは、呼び出し口の Actions を、PR の番号を渡して main から手で流す（[指摘を受けたとき](docs/handling-findings.md)）。このときだけは、同じコミットでも、返した理由を読んでレビューし直す
 - Dependabot が自分で push したとき（ほかの PR とぶつかって作り直したとき、まとめた PR に新しい版を足したとき）は動かない。マージの条件は最新のコミットへのレビューなので、マージの前にラベルを外して付け直す
-- 共通の手順は、このリポジトリの呼ばれた版から読む。PR のブランチからは読まないので、PR が自分のレビューの手順を緩められない。`.github/ai-review.md` は、まとめ役が PR のブランチのものを読む
+- 共通の手順と、SilMo さんの OK が要る範囲（[rules/approval.md](rules/approval.md)）は、このリポジトリの呼ばれた版から読む。PR のブランチからは読まないので、PR が自分のレビューの手順や OK の判断を緩められない。`.github/ai-review.md` と、各リポジトリが書いた OK の範囲の当てはめは、まとめ役が PR のブランチのものを読み、共通の範囲に足すものとしてだけ使う
 - AI のレビューは、本文が `## レビュー結果` で始まることで見分ける。GitHub の上では `github-actions[bot]` から出たように見える
 
 ## 版の決まり
@@ -58,7 +63,7 @@ AWS のログインの入口と役割（`github-actions-claude-code`）、トー
 2. [templates/ai-review.md](templates/ai-review.md) を `.github/ai-review.md` に写し、中身を書く
 3. `label` を使うなら、そのラベルをリポジトリに作る
 4. 手で流す再レビューも使うなら、infra の役割の条件にリポジトリを足す PR を出し、SilMo さんが apply する。役割の権限を広げる変更なので、先に SilMo さんに相談する
-5. 作業する AI の決まりから [指摘を受けたとき](docs/handling-findings.md) にリンクする
+5. 作業する AI の決まりから [指摘を受けたとき](docs/handling-findings.md) にリンクする。新しいプロジェクトなら、[templates/project/](templates/project/README.md) の型を写し、[共通の決まり](rules/README.md) を指す
 
 ## 最初に一度だけする設定
 
