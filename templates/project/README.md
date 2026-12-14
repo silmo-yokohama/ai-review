@@ -7,9 +7,9 @@
 | ファイル                                                             | 写したあとに書くこと                                                                           |
 | -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
 | [AGENTS.md](AGENTS.md)、[CLAUDE.md](CLAUDE.md)                       | アプリの一行の説明、道案内の表のうち使う行、「いつでも守ること」のうちそのリポジトリだけのもの |
-| [docs/README.md](docs/README.md)                                     | 一覧の表から、使わない置き場所を消す                                                           |
+| [docs/README.md](docs/README.md)                                     | 一覧の表から使わない置き場所を消し、残した行の中身を書く                                       |
 | [docs/development/workflow.md](docs/development/workflow.md)         | 変更の入口、ラベル、OK が要る変更の技術への当てはめと足す項目、データベースの変更、部品の更新  |
-| [docs/development/quality.md](docs/development/quality.md)           | 検査の表、言語ごとの書き方、テストのファイルの名前                                             |
+| [docs/development/quality.md](docs/development/quality.md)           | 検査の表、言語ごとの書き方、テストのファイルの置き場所と名前                                   |
 | [docs/decisions/README.md](docs/decisions/README.md)                 | 分野の見出し。番号は 0001 から始める                                                           |
 | [.github/pull_request_template.md](.github/pull_request_template.md) | チェック欄の検査のコマンド                                                                     |
 

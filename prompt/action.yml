@@ -1,6 +1,6 @@
 # 仕様: README.md
 # 共通のレビューの手順（review-prompt.md）に、対象のリポジトリと PR の番号と、
-# SilMo さんの OK が要る範囲（rules/approval.md と、そこで指す rules/safety.md）を添えて出す。
+# SilMo さんの OK が要る範囲の文書（どれを添えるかは README の動き方）を添えて出す。
 # 呼び出し元のリポジトリの GitHub のトークンでは、この非公開のリポジトリを checkout できない。
 # action として使うと、GitHub がこのリポジトリの中身ごと取り込むので、手順のファイルを読める。
 # 再利用ワークフロー（.github/workflows/review.yml）から、同じ版のタグで呼ぶ。
@@ -31,7 +31,8 @@ runs:
       run: |
         if [ "${MANUAL}" = "true" ]; then manual="はい"; else manual="いいえ"; fi
         {
-          echo "text<<REVIEW_PROMPT_EOF"
+          delim="REVIEW_PROMPT_$(openssl rand -hex 16)"
+          echo "text<<${delim}"
           echo "リポジトリ: ${REPOSITORY}"
           echo "PR の番号: ${PR_NUMBER}"
           echo "手で流した再レビュー: ${manual}"
@@ -46,7 +47,7 @@ runs:
             cat "${GITHUB_ACTION_PATH}/../rules/${rule}.md"
             echo
           done
-          echo "REVIEW_PROMPT_EOF"
+          echo "${delim}"
         } >> "$GITHUB_OUTPUT"
       env:
         REPOSITORY: ${{ inputs.repository }}
