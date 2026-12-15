@@ -8,6 +8,7 @@ import {
   formatResult,
   mergeResults,
   RulesUnusableError,
+  TooLargeError,
   compileGlob,
   isDependabotPr,
   JudgeError,
@@ -609,16 +610,48 @@ describe("run", () => {
     assert.match(text, /"supabase\/migrations\/1\.sql"/);
   });
 
-  it("変わったファイルの数と合わなければ判定しない", () => {
+  it("変わったファイルを読みきれなくても、読めた分で当て、OK は要る、担当はすべて回すにする", () => {
     const { api } = fakeApi({
-      pr: basePr(3),
+      pr: basePr(3001),
       rulesText,
-      files: [{ filename: "a.md" }],
+      files: [{ filename: "supabase/migrations/1.sql" }],
     });
-    assert.throws(
-      () => run("o/r", "7", { api }),
-      /読みきれなかった（3 件のうち 1 件）/,
+    const text = run("o/r", "7", { api });
+    assert.match(
+      text,
+      /- 変わったファイルを読みきれなかった: 3001 件のうち 1 件しか読めなかったので、当たるとした/,
     );
+    assert.match(
+      text,
+      /- 2\. データベースの形: "supabase\/migrations\/1\.sql"/,
+    );
+    assert.match(
+      text,
+      /- 回す担当: 汎用（いつも）、セキュリティ（変わったファイルを読みきれなかった）、パフォーマンス（変わったファイルを読みきれなかった）、テスト（変わったファイルを読みきれなかった）、リファクタリング（変わったファイルを読みきれなかった）/,
+    );
+    assert.doesNotMatch(text, /当たらない担当|書いていない担当/);
+  });
+
+  it("既定のブランチでない base の一覧が大きすぎても、既定のブランチの一覧で判定する", () => {
+    const { api: inner } = fakeApi({
+      pr: basePr(1, "loose"),
+      rulesText,
+      files: [{ filename: "supabase/migrations/1.sql" }],
+    });
+    const seen = [];
+    const api = (path, options = {}) => {
+      if (path.includes("/contents/")) {
+        seen.push(options.maxBytes);
+      }
+      if (path.includes("?ref=abcdef0123456789")) {
+        throw new TooLargeError("大きい");
+      }
+      return inner(path, options);
+    };
+    const text = run("o/r", "7", { api });
+    assert.match(text, /- 使えなかった一覧: base の abcdef0（".*大きすぎる"）/);
+    assert.match(text, /- SilMo さんの OK: 要る/);
+    assert.deepEqual(seen, [64 * 1024, 64 * 1024]);
   });
 
   it("base に一覧がなければ、決まった理由を出す", () => {

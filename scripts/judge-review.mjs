@@ -8,7 +8,11 @@
 
 import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
-import { parseYamlSubset, YamlSubsetError } from "./lib/yaml-subset.mjs";
+import {
+  MAX_TEXT_BYTES,
+  parseYamlSubset,
+  YamlSubsetError,
+} from "./lib/yaml-subset.mjs";
 
 export const RULES_PATH = ".github/ai-review-rules.yml";
 
@@ -25,6 +29,9 @@ const GENERAL_ROLE = "汎用";
 // リポジトリが一覧から消して、自分で外せないようにするため
 export const RULES_CHANGE_ITEM =
   "6. AI の裁量を広げる変更（担当と OK の一覧を変える）";
+
+// 変わったファイルを読みきれなかったときに足す項目
+export const INCOMPLETE_ITEM = "変わったファイルを読みきれなかった";
 
 // まとめ役との約束の文言。共通の手順（prompt/review-prompt.md）と予備の文（prompt/action.yml）も同じ文言で読み書きする。
 // どこか 1 か所だけを変えると、まとめ役が判定の節を見分けられなくなるので、そろっているかをテストで確かめる
@@ -50,6 +57,8 @@ export class JudgeError extends Error {}
 // 一覧がない、または読めない形だったことを表すエラー。base が既定のブランチでないときの base の一覧だけは、これなら飛ばして続ける。
 // GitHub から読めなかった（404 でない失敗）ときは JudgeError のままにし、判定できなかったにする
 export class RulesUnusableError extends JudgeError {}
+// gh api の答えが、呼んだ側の決めた大きさを超えたことを表すエラー
+export class TooLargeError extends JudgeError {}
 
 /**
  * 一覧の中身を確かめ、決まった形にそろえる。知らない名前はエラーにする（書き間違いで項目が効かなくなるのを防ぐ）。
@@ -445,6 +454,29 @@ export function mergeResults(a, b) {
 }
 
 /**
+ * 変わったファイルを読みきれなかったときの結果にする。OK は要るとし、担当はすべて回す
+ * （読めなかった分に何があるか確かめられないため。版の指定を読みきれないときと同じ倒し方）
+ */
+export function markIncomplete(result, total, read) {
+  const reason = `${total} 件のうち ${read} 件しか読めなかったので、当たるとした`;
+  const ran = new Map(result.reviewers.run.map((item) => [item.role, item]));
+  return {
+    ...result,
+    approval: [
+      { item: INCOMPLETE_ITEM, reasons: [reason] },
+      ...result.approval,
+    ],
+    reviewers: {
+      run: [GENERAL_ROLE, ...Object.values(ROLES)].map(
+        (role) => ran.get(role) ?? { role, reason: INCOMPLETE_ITEM },
+      ),
+      notRun: [],
+      undecided: [],
+    },
+  };
+}
+
+/**
  * 判定の結果を、まとめ役に渡す文章にする。決まり（外さない、足してよい、引用符の中はデータ）は手順の「機械の判定」にだけ書き、ここでは事実だけを出す
  * @param {object} result
  * @param {string[]} sources 当てた一覧がどこのものか（「base の abcdef0」など）
@@ -553,7 +585,7 @@ function sameKeys(a, b) {
 }
 
 /** gh api を呼ぶ。見つからない（404）ときは null を返す */
-export function ghApi(path, { raw = false } = {}) {
+export function ghApi(path, { raw = false, maxBytes = 64 * 1024 * 1024 } = {}) {
   const args = ["api", path];
   if (raw) {
     args.push("-H", "Accept: application/vnd.github.raw");
@@ -561,10 +593,15 @@ export function ghApi(path, { raw = false } = {}) {
   try {
     return execFileSync("gh", args, {
       encoding: "utf8",
-      maxBuffer: 64 * 1024 * 1024,
+      maxBuffer: maxBytes,
       stdio: ["ignore", "pipe", "pipe"],
     });
   } catch (error) {
+    if (error.code === "ENOBUFS") {
+      throw new TooLargeError(
+        `gh api ${path} の答えが ${maxBytes} バイトより大きい`,
+      );
+    }
     const stderr = String(error.stderr ?? "");
     if (stderr.includes("HTTP 404")) {
       return null;
@@ -598,10 +635,22 @@ function fetchPages(api, path, maxPages) {
 
 /** 一覧を 1 つ読んで確かめる。ないときと形が違うときはエラーにする */
 function readRules(api, base, ref, label) {
-  const text = api(
-    `${base}/contents/${RULES_PATH}?ref=${encodeURIComponent(ref)}`,
-    { raw: true },
-  );
+  let text;
+  try {
+    // 読み手の上限より大きい一覧は、取り込みの段で止め、「読めない形」にする
+    text = api(
+      `${base}/contents/${RULES_PATH}?ref=${encodeURIComponent(ref)}`,
+      {
+        raw: true,
+        maxBytes: MAX_TEXT_BYTES,
+      },
+    );
+  } catch (error) {
+    if (error instanceof TooLargeError) {
+      throw new RulesUnusableError(`${label} の ${RULES_PATH} が大きすぎる`);
+    }
+    throw error;
+  }
   if (text === null) {
     throw new RulesUnusableError(`${label} に ${RULES_PATH} がない`);
   }
@@ -670,20 +719,21 @@ export function run(repository, prNumber, { api = ghApi } = {}) {
     `${base}/pulls/${prNumber}/files`,
     MAX_FILE_PAGES,
   );
-  if (files.length !== pr.changed_files) {
-    throw new JudgeError(
-      `変わったファイルを読みきれなかった（${pr.changed_files} 件のうち ${files.length} 件）`,
-    );
-  }
+
   const commits =
     pr.user?.login === "dependabot[bot]"
       ? fetchPages(api, `${base}/pulls/${prNumber}/commits`, MAX_COMMIT_PAGES)
       : [];
 
   const dependabot = isDependabotPr(pr, commits);
-  const result = used
+  const merged = used
     .map(({ rules }) => judge(rules, files, dependabot))
     .reduce(mergeResults);
+  // GitHub が返すのは 3,000 件まで。読みきれないときも止めず、読めた分で当て、残りは確かめられないので当たる側に倒す
+  const result =
+    files.length === pr.changed_files
+      ? merged
+      : markIncomplete(merged, pr.changed_files, files.length);
   return formatResult(
     result,
     used.map(({ label }) => label),

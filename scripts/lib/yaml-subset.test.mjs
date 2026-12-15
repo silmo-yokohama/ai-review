@@ -112,7 +112,12 @@ describe("parseYamlSubset", () => {
   it("大きすぎる文はエラーにする", () => {
     assert.throws(
       () => parseYamlSubset(`a: ${"x".repeat(70 * 1024)}\n`),
-      /文字より長い/,
+      /バイトより大きい/,
+    );
+    // 日本語は 1 文字 3 バイトなので、文字の数でなくバイトで数える
+    assert.throws(
+      () => parseYamlSubset(`a: ${"あ".repeat(25 * 1024)}\n`),
+      /バイトより大きい/,
     );
   });
   it("タブのあとの # もコメントにする（YAML と同じ）", () => {

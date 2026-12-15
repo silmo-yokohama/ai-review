@@ -15,9 +15,9 @@ const SPECIAL_START = /^[*&!|>%@`{}[\],'"?:#-]/;
 const NULL_WORDS = new Set(["null", "Null", "NULL", "~"]);
 // JavaScript のオブジェクトで特別な意味を持つ名前。自分の項目にならず、知らない名前のチェックもすり抜けるのでエラーにする
 const RESERVED_KEYS = new Set(["__proto__"]);
-// 読む文の大きさと、入れ子の深さの上限。守られていないブランチの一覧も読むので、大きすぎる文や深すぎる入れ子で
+// 読む文の大きさ（UTF-8 のバイト）と、入れ子の深さの上限。守られていないブランチの一覧も読むので、大きすぎる文や深すぎる入れ子で
 // 読み手が止まったりスタックがあふれたりせず、エラーで返すため。担当と OK の一覧はこの何分の一にも届かない
-const MAX_TEXT_LENGTH = 64 * 1024;
+export const MAX_TEXT_BYTES = 64 * 1024;
 const MAX_DEPTH = 16;
 
 // YAML 1.1 で真偽値になる語。大文字と小文字を区別せずに見る（true と false は真偽値として読む）
@@ -43,9 +43,10 @@ const NUMBER_LIKE = new RegExp(
  * @returns {unknown}
  */
 export function parseYamlSubset(text) {
-  if (text.length > MAX_TEXT_LENGTH) {
+  const bytes = Buffer.byteLength(text, "utf8");
+  if (bytes > MAX_TEXT_BYTES) {
     throw new YamlSubsetError(
-      `${MAX_TEXT_LENGTH} 文字より長い（${text.length} 文字）`,
+      `${MAX_TEXT_BYTES} バイトより大きい（${bytes} バイト）`,
     );
   }
   const lines = toLines(text);
