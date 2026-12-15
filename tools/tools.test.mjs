@@ -825,7 +825,16 @@ describe("merge-pr", () => {
         }),
         /ワークフローに触れる（\.github\/workflows\/x\.yml）/,
       ],
-      [prWorld({ commitCount: 251 }), /読みきれず/],
+      // どれか 1 つのコミットだけで触れても当たる（最初、base を取り込んだマージのコミット、最後）
+      ...["c1", "c2", "c3"].map((sha) => [
+        prWorld({
+          commitFiles: { [sha]: [{ filename: `.github/actions/${sha}.yml` }] },
+        }),
+        new RegExp(
+          `ワークフローに触れる（\\.github\\/actions\\/${sha}\\.yml）`,
+        ),
+      ]),
+      [prWorld({ commitCount: 251 }), /ファイルかコミットを読みきれず/],
       [
         prWorld({
           files: [
@@ -837,7 +846,7 @@ describe("merge-pr", () => {
         }),
         /\.github\/actions\/a\/action\.yml/,
       ],
-      [prWorld({ changedFiles: 3001 }), /読みきれず/],
+      [prWorld({ changedFiles: 3001 }), /ファイルかコミットを読みきれず/],
     ]) {
       const { api, calls } = fakeGitHub(world);
       const d = deps(api);
@@ -846,13 +855,39 @@ describe("merge-pr", () => {
       assert.match(d.output(), why);
       assert.ok(!merged(calls));
     }
-    const { api: failing } = fakeGitHub({
-      ...prWorld(),
-      "GET repos/o/r/pulls/5/files": () => {
-        throw new ToolError("x", { status: 502 });
-      },
-    });
-    assert.equal(mergePr(["--pr", "5"], deps(failing)), EXIT_NOT_READY);
+    // 変わったファイル、PR のコミットの一覧、1 つのコミットのどれを読む途中で失敗しても要る
+    for (const route of [
+      "GET repos/o/r/pulls/5/files",
+      "GET repos/o/r/pulls/5/commits",
+      "GET repos/o/r/commits/c2",
+    ]) {
+      const { api: failing, calls } = fakeGitHub({
+        ...prWorld(),
+        [route]: () => {
+          throw new ToolError("x", { status: 502 });
+        },
+      });
+      const d = deps(failing);
+      assert.equal(mergePr(["--pr", "5"], d), EXIT_NOT_READY, route);
+      assert.match(d.output(), /✗ OK が要る変更/, route);
+      assert.match(d.output(), /ファイルかコミットを読みきれず/, route);
+      assert.ok(!merged(calls), route);
+    }
+  });
+
+  it("PR のコミットは 1 回だけ読み、読みきれなかったことをマージのコミットに書く", () => {
+    const { api, calls } = fakeGitHub(prWorld({ commitCount: 251 }));
+    assert.equal(mergePr(["--pr", "5", "--ok", "OK"], deps(api)), 0);
+    assert.equal(
+      calls.filter((call) => call.path.startsWith("repos/o/r/pulls/5/commits"))
+        .length,
+      1,
+    );
+    const put = calls.find((call) => call.method === "PUT");
+    assert.equal(
+      put.body.commit_message,
+      "- feat: 足す\n- fix: 指摘を直す\n- ほか 248 件（GitHub が返すのは 250 件までで、読みきれなかった）\n\nSilMo さんの OK: OK",
+    );
   });
 
   it("--ok が空白だけなら、OK がないとしてマージしない", () => {

@@ -214,13 +214,15 @@ export function evaluate(api, repo, number, { ok } = {}) {
           : "";
   // AI レビューの書き手は名前でしか見分けられず、PR がワークフローを足したり変えたりすれば同じ名前で出せる。
   // そういう PR は、AI レビューが何と言っても要るとする
+  // PR のコミットは 1 回だけ読み、ワークフローの守りとマージのコミットの本文の両方に使う
+  const commits = readPrCommits(api, repo, number, pr.commits);
   const workflows = changedWorkflows(api, repo, number, {
     changedFiles: pr.changed_files,
-    commits: pr.commits,
+    commits,
   });
   const workflowOk =
     workflows === null
-      ? "。変わったファイルを読みきれず、ワークフローを変えていないと確かめられないので要るとした"
+      ? "。変わったファイルかコミットを読みきれず、ワークフローに触れていないと確かめられないので要るとした"
       : workflows.length > 0
         ? `。ワークフローに触れる（${workflows.slice(0, 3).join("、")}${workflows.length > 3 ? ` ほか ${workflows.length - 3} 件` : ""}）ので要るとした`
         : "";
@@ -300,19 +302,51 @@ export function evaluate(api, repo, number, { ok } = {}) {
     accepted,
     okNeeded,
     ok: okNeeded && hasOk ? ok.trim() : null,
+    commits,
     conditions,
   };
+}
+
+/**
+ * PR のコミットを読む。GitHub が PR のコミットを返すのは 250 件までなので、PR が言う数（total）より少なければ complete は false。
+ * 読む途中で失敗したら list は null。ワークフローの守りとマージのコミットの本文は、この 1 回の読みを使う。
+ * @param {Function} api
+ * @param {string} repo
+ * @param {number} number
+ * @param {number} [total] PR が言うコミットの数
+ * @returns {{list: object[] | null, complete: boolean, total: number | null}}
+ */
+export function readPrCommits(api, repo, number, total) {
+  const known = typeof total === "number" ? total : null;
+  try {
+    const list = fetchAll(api, `repos/${repo}/pulls/${number}/commits`, {
+      maxPages: 3,
+    });
+    return {
+      list,
+      complete: known === null || list.length >= known,
+      total: known,
+    };
+  } catch (error) {
+    if (error instanceof ToolError) {
+      return { list: null, complete: false, total: known };
+    }
+    throw error;
+  }
 }
 
 /**
  * PR が触れた、GITHUB_TOKEN で動くもの（WORKFLOW_PATHS の下）のファイルを返す。最後の差分だけでなく、PR のコミットの 1 つ 1 つも見る
  * （途中のコミットで足して、あとで消したワークフローも、そのあいだに動けるため）。名前を変えたものは前の名前も見る。
  * base を取り込んだマージのコミットも見るので、base で変わったワークフローにも当たる（迷ったら要るの向き）。
+ * 見るのは、今の PR のコミットの一覧にあるコミットだけ。force push で履歴から外したコミットで足したワークフローや、
+ * 別のブランチの push で動くワークフローは見分けられない（この守りの外。README の「AI レビューの見分け方」）。
  * 読みきれないとき（GitHub が全部を返さない、読む途中で失敗した）は null（確かめられないので、呼ぶ側は要るとする）。
  * @param {Function} api
  * @param {string} repo
  * @param {number} number
- * @param {{changedFiles?: number, commits?: number}} [expected] PR が言う変わったファイルとコミットの数
+ * @param {{changedFiles?: number, commits?: {list: object[] | null, complete: boolean}}} [expected]
+ *   PR が言う変わったファイルの数と、readPrCommits で読んだコミット（渡さなければここで読む）
  * @returns {string[] | null}
  */
 export function changedWorkflows(api, repo, number, expected = {}) {
@@ -340,17 +374,12 @@ export function changedWorkflows(api, repo, number, expected = {}) {
       return null;
     }
     add(files);
-    // GitHub が PR のコミットを返すのは 250 件まで
-    const commits = fetchAll(api, `repos/${repo}/pulls/${number}/commits`, {
-      maxPages: 3,
-    });
-    if (
-      typeof expected.commits === "number" &&
-      commits.length < expected.commits
-    ) {
+    const commits =
+      expected.commits ?? readPrCommits(api, repo, number, undefined);
+    if (commits.list === null || !commits.complete) {
       return null;
     }
-    for (const commit of commits) {
+    for (const commit of commits.list) {
       add(
         fetchAll(api, `repos/${repo}/commits/${commit.sha}`, {
           maxPages: 30,

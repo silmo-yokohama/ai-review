@@ -7,7 +7,7 @@
 // 使い方: node tools/merge-pr.mjs --pr 番号 [--ok "SilMo さんの OK"] [--dry-run] [--repo owner/name]
 
 import { parse, runIfMain } from "./lib/cli.mjs";
-import { fetchAll, prNumber, resolveRepo, ToolError } from "./lib/github.mjs";
+import { prNumber, resolveRepo, ToolError } from "./lib/github.mjs";
 import { evaluate, formatConditions, MANUAL_CONDITIONS } from "./lib/pr.mjs";
 
 const USAGE =
@@ -44,12 +44,7 @@ export function main(argv, deps) {
       merge_method: "squash",
       sha: result.head,
       commit_title: `${result.pr.title} (#${number})`,
-      commit_message: commitMessage(
-        fetchAll(deps.api, `repos/${repo}/pulls/${number}/commits`, {
-          maxPages: 3,
-        }),
-        result.ok,
-      ),
+      commit_message: commitMessage(result.commits, result.ok),
     });
   } catch (error) {
     throw new ToolError(
@@ -69,14 +64,27 @@ export function main(argv, deps) {
 
 /**
  * main のコミットの本文。PR のコミットの題を箇条書きにする。base を取り込んだマージのコミットは並べない。
- * OK が要った PR は、SilMo さんの OK を最後に残す。
+ * コミットを読みきれなかったときは、そのことを書く（黙って切らない）。OK が要った PR は、SilMo さんの OK を最後に残す。
+ * @param {{list: object[] | null, complete: boolean, total: number | null}} commits evaluate が読んだ PR のコミット
+ * @param {string | null} ok
  */
 export function commitMessage(commits, ok) {
-  const lines = commits
+  const lines = (commits.list ?? [])
     .filter((commit) => (commit.parents ?? []).length <= 1)
     .map(
       (commit) => `- ${String(commit.commit?.message ?? "").split("\n")[0]}`,
     );
+  if (commits.list === null) {
+    lines.push("- （PR のコミットの一覧を読めなかった）");
+  } else if (!commits.complete) {
+    const rest =
+      typeof commits.total === "number"
+        ? ` ${commits.total - commits.list.length} 件`
+        : "";
+    lines.push(
+      `- ほか${rest}（GitHub が返すのは 250 件までで、読みきれなかった）`,
+    );
+  }
   if (ok) {
     lines.push("", `SilMo さんの OK: ${ok}`);
   }
