@@ -1,10 +1,10 @@
 # 仕様: README.md#版の決まり
 # main にマージされたら、v1 のタグをそのマージコミットに進め、変わらない版のタグ（v1.0.N）を付ける。
 # このリポジトリの PR は、すべて SilMo さんの OK を待ってからマージするので、マージの OK が、そのまま全リポジトリに配る OK になる。
-# そのため、PR のマージでない main への push（直接 push）は配らない。今の main の先頭でないコミット（古い実行の Re-run など）も配らない。
+# そのため、配る範囲に PR のマージで入っていないコミット（直接 push）があれば配らない。今の main の先頭でないコミット（古い実行の Re-run など）も配らない。
 # ワークフローのうち、タグを書き換えるのはこのジョブだけにする。ほかのワークフロー（AI レビュー）には書き込みの権限を渡さない。
 # 版のタグは付けたら動かさない。v1 は、今の v1 の後ろ（main の流れの上）へだけ進め、戻したり、別の流れへ動かしたりはしない。
-# SilMo さんが v1 を前の版へ戻したあとは、PC から進め直すまで、v1 を動かさない。
+# SilMo さんが v1 を前の版へ戻したあとは、PC から進め直すまで、v1 を動かさない。そのため、v1 が指すコミットには、いつも版のタグを付けておく。
 name: Release v1
 
 on:
@@ -24,7 +24,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       # 版のタグを作り、v1 を進めるため。この権限は、タグのほかに、main を含むブランチへの push もできる。
-      # スクリプトは、コードを取り出さず、タグの API（git/refs/tags）だけを書き込みに使う
+      # スクリプトは、コードを取り出さず、タグの ref（refs/tags/…）を作る・動かすことだけを書き込みに使う（git/refs への POST と、git/refs/tags/v1 への PATCH）
       contents: write
     steps:
       - name: v1 を進め、版のタグを付ける
@@ -34,26 +34,6 @@ jobs:
         run: |
           set -euo pipefail
           repo="${GITHUB_REPOSITORY}"
-
-          # 今の main の先頭でなければ配らない（古い実行の Re-run や、あとのマージに追い越された実行）
-          head="$(gh api "repos/${repo}/git/ref/heads/main" --jq '.object.sha')"
-          if [ "${head}" != "${SHA}" ]; then
-            echo "${SHA} は今の main の先頭（${head}）でない。何もしない"
-            exit 0
-          fi
-
-          # main に入った PR のマージコミットでなければ配らない（直接 push）。PR との結び付きが遅れることがあるので、少し待って確かめ直す
-          merged=0
-          for _ in 1 2 3; do
-            merged="$(gh api "repos/${repo}/commits/${SHA}/pulls" \
-              --jq '[.[] | select(.merged_at != null and .base.ref == "main" and .merge_commit_sha == env.SHA)] | length')"
-            [ "${merged}" -gt 0 ] && break
-            sleep 10
-          done
-          if [ "${merged}" -eq 0 ]; then
-            echo "::error::${SHA} は main に入った PR のマージコミットでない（直接 push など）。v1 は動かさない。SilMo さんに確かめる"
-            exit 1
-          fi
 
           # 今の v1 が指すコミット。v1 は注釈なしのタグ（コミットを直接指す）であることを前提にする
           v1_ref="$(gh api "repos/${repo}/git/ref/tags/v1")"
@@ -68,10 +48,28 @@ jobs:
           latest="$(jq -c '[.[] | (.ref | capture("^refs/tags/v1\\.0\\.(?<n>0|[1-9][0-9]*)$")?) as $m
             | select($m != null) | {n: ($m.n | tonumber), sha: .object.sha}] | max_by(.n) // empty' <<< "${tags}")"
 
-          # v1 が最後に配った版より前にあれば、SilMo さんが戻している。まずい変更を取り消すまで配らない
+          # 同じコミットに付いた版のタグを返す。なければ空
+          version_of() {
+            jq -r --arg sha "$1" '[.[] | select(.object.sha == $sha) | .ref
+              | select(test("^refs/tags/v1\\.0\\.(0|[1-9][0-9]*)$")) | sub("^refs/tags/"; "")] | first // empty' <<< "${tags}"
+          }
+
+          # コミットに次の版のタグを付ける
+          add_version() {
+            local next=0
+            if [ -n "${latest}" ]; then
+              next="$(jq -r '.n + 1' <<< "${latest}")"
+            fi
+            gh api -X POST "repos/${repo}/git/refs" -f "ref=refs/tags/v1.0.${next}" -f "sha=$1" > /dev/null
+            latest="$(jq -cn --argjson n "${next}" --arg sha "$1" '{n: $n, sha: $sha}')"
+            tags="$(jq -c --arg ref "refs/tags/v1.0.${next}" --arg sha "$1" '. + [{ref: $ref, object: {sha: $sha}}]' <<< "${tags}")"
+            echo "$1 に v1.0.${next} を付けた" | tee -a "${GITHUB_STEP_SUMMARY}"
+          }
+
           if [ -n "${latest}" ]; then
             latest_sha="$(jq -r '.sha' <<< "${latest}")"
             if [ "${latest_sha}" != "${current}" ]; then
+              # v1 が最後に配った版より前にあれば、SilMo さんが戻している。まずい変更を取り消すまで配らない
               back="$(gh api "repos/${repo}/compare/${current}...${latest_sha}" --jq '.status')"
               if [ "${back}" != "behind" ]; then
                 echo "::error::v1（${current}）は、最後に配った版（${latest_sha}）より前に戻されている。v1 は動かさない。SilMo さんが PC から進め直すまで待つ"
@@ -80,20 +78,27 @@ jobs:
             fi
           fi
 
+          # v1 が指すコミットに版のタグがなければ付ける（SilMo さんが PC から進めたとき、前の実行がタグを付ける前に止まったとき）。
+          # 戻したことを見つけるのに、v1 が指したコミットの版のタグを使うため
+          if [ -z "$(version_of "${current}")" ]; then
+            add_version "${current}"
+          fi
+
+          # 今の main の先頭でなければ配らない（古い実行の Re-run や、あとのマージに追い越された実行）
+          head="$(gh api "repos/${repo}/git/ref/heads/main" --jq '.object.sha')"
+          if [ "${head}" != "${SHA}" ]; then
+            echo "${SHA} は今の main の先頭（${head}）でない。何もしない"
+            exit 0
+          fi
+
           # main の先頭が、今の v1 の後ろにあるかを確かめる
-          status="$(gh api "repos/${repo}/compare/${current}...${SHA}" --jq '.status')"
+          compare="$(gh api "repos/${repo}/compare/${current}...${SHA}")"
+          status="$(jq -r '.status' <<< "${compare}")"
           case "${status}" in
-            ahead)
-              # v1 を進める。force=false なので、GitHub も今の v1 の後ろへの移動かを確かめる。
-              # 版のタグより先に動かし、配れなかったときに配っていない版のタグが残らないようにする
-              if ! gh api -X PATCH "repos/${repo}/git/refs/tags/v1" -f "sha=${SHA}" -F force=false > /dev/null; then
-                echo "::error::v1 を ${SHA} に進められなかった。ワークフローのファイルを変えるマージでは、GitHub がこのトークンでの移動を拒むことがある。SilMo さんが PC から v1 を進める（README.md#版の決まり）"
-                exit 1
-              fi
-              echo "v1 を ${current} から ${SHA} に進めた" | tee -a "${GITHUB_STEP_SUMMARY}" ;;
+            ahead) ;;
             identical)
-              # 前の実行が v1 を進めたあと、版のタグを付ける前に止まったとき、または SilMo さんが PC から進めたとき
-              echo "v1 はもう ${SHA} を指している。版のタグだけを確かめる" ;;
+              echo "v1 はもう ${SHA} を指している。何もしない"
+              exit 0 ;;
             behind)
               echo "v1 はもっと新しいコミットを指している。何もしない"
               exit 0 ;;
@@ -102,17 +107,34 @@ jobs:
               exit 1 ;;
           esac
 
-          # 変わらない版のタグ。同じコミットにもう付いていれば、それを使う。なければ、一番大きい N に 1 を足す（まだなければ v1.0.0）
-          version="$(jq -r --arg sha "${SHA}" '[.[] | select(.object.sha == $sha) | .ref
-            | select(test("^refs/tags/v1\\.0\\.(0|[1-9][0-9]*)$")) | sub("^refs/tags/"; "")] | first // empty' <<< "${tags}")"
-          if [ -z "${version}" ]; then
-            if [ -z "${latest}" ]; then
-              next=0
-            else
-              next="$(jq -r '.n + 1' <<< "${latest}")"
-            fi
-            version="v1.0.${next}"
-            gh api -X POST "repos/${repo}/git/refs" -f "ref=refs/tags/${version}" -f "sha=${SHA}" > /dev/null
+          # 配る範囲のコミットが、どれも main にマージされた PR に入っているかを確かめる（直接 push を配らない）。
+          # PR との結び付きが遅れることがあるので、少し待って確かめ直す
+          if [ "$(jq '.total_commits' <<< "${compare}")" -gt 250 ]; then
+            echo "::error::配る範囲のコミットが多すぎて確かめられない。v1 は動かさない。SilMo さんに確かめる"
+            exit 1
           fi
+          for c in $(jq -r '.commits[].sha' <<< "${compare}"); do
+            merged=0
+            for _ in 1 2 3; do
+              merged="$(gh api "repos/${repo}/commits/${c}/pulls" \
+                --jq '[.[] | select(.merged_at != null and .base.ref == "main")] | length')"
+              [ "${merged}" -gt 0 ] && break
+              sleep 10
+            done
+            if [ "${merged}" -eq 0 ]; then
+              echo "::error::${c} は main にマージされた PR に入っていない（直接 push など）。v1 は動かさない。SilMo さんが確かめるまで、ほかの PR もマージしない"
+              exit 1
+            fi
+          done
 
-          echo "${SHA} に ${version} を付けた" | tee -a "${GITHUB_STEP_SUMMARY}"
+          # v1 を進める。force=false なので、GitHub も今の v1 の後ろへの移動かを確かめる。
+          # 版のタグより先に動かし、配れなかったときに配っていない版のタグが残らないようにする
+          if ! gh api -X PATCH "repos/${repo}/git/refs/tags/v1" -f "sha=${SHA}" -F force=false > /dev/null; then
+            echo "::error::v1 を ${SHA} に進められなかった。ワークフローのファイルを変えるマージでは、GitHub がこのトークンでの移動を拒むことがある。SilMo さんが PC から v1 を進める（README.md#版の決まり）"
+            exit 1
+          fi
+          echo "v1 を ${current} から ${SHA} に進めた" | tee -a "${GITHUB_STEP_SUMMARY}"
+
+          if [ -z "$(version_of "${SHA}")" ]; then
+            add_version "${SHA}"
+          fi
