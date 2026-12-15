@@ -9,17 +9,18 @@ infra（silmo-yokohama/infra）は性質が違うので、どちらも使わず�
 
 ## 作り
 
-| 部分                             | 置き場所                                                     | 中身                                                                        |
-| -------------------------------- | ------------------------------------------------------------ | --------------------------------------------------------------------------- |
-| 共通の手順                       | [prompt/review-prompt.md](prompt/review-prompt.md)           | 指摘のレベル、マージ可かどうか、担当と観点、手順、出力の形                  |
-| 手順を渡す action                | [prompt/action.yml](prompt/action.yml)                       | 共通の手順に、対象のリポジトリ、PR の番号、OK が要る範囲を添えて出す        |
-| 動かす設定（再利用ワークフロー） | [.github/workflows/review.yml](.github/workflows/review.yml) | レビューするかどうか、権限、AWS へのログイン、使ってよい道具                |
-| 指摘を受けた AI の応え方         | [docs/handling-findings.md](docs/handling-findings.md)       | 妥当かどうかの確かめ方、返信の形、手で流す再レビュー、提案の issue と棚卸し |
-| 開発の共通の決まり               | [rules/](rules/README.md)                                    | 役割、OK が要る範囲（まとめ役にも渡す）、流れ、文書、安全、品質             |
-| 呼び出し口のひな形               | [templates/ai-review.yml](templates/ai-review.yml)           | 各リポジトリの `.github/workflows/ai-review.yml`                            |
-| リポジトリだけの部分のひな形     | [templates/ai-review.md](templates/ai-review.md)             | 各リポジトリの `.github/ai-review.md`                                       |
-| 新しいプロジェクトのひな形       | [templates/project/](templates/project/README.md)            | AGENTS.md、文書の地図、リポジトリだけの決まりの型、PR のひな形              |
-| 決定記録                         | [docs/decisions/](docs/decisions/README.md)                  | なぜこの形にしたか                                                          |
+| 部分                             | 置き場所                                                       | 中身                                                                        |
+| -------------------------------- | -------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| 共通の手順                       | [prompt/review-prompt.md](prompt/review-prompt.md)             | 指摘のレベル、マージ可かどうか、担当と観点、手順、出力の形                  |
+| 手順を渡す action                | [prompt/action.yml](prompt/action.yml)                         | 共通の手順に、対象のリポジトリ、PR の番号、OK が要る範囲を添えて出す        |
+| 動かす設定（再利用ワークフロー） | [.github/workflows/review.yml](.github/workflows/review.yml)   | レビューするかどうか、権限、AWS へのログイン、使ってよい道具                |
+| 版を配るワークフロー             | [.github/workflows/release.yml](.github/workflows/release.yml) | main へのマージで、版のタグを付け、`v1` を進める                            |
+| 指摘を受けた AI の応え方         | [docs/handling-findings.md](docs/handling-findings.md)         | 妥当かどうかの確かめ方、返信の形、手で流す再レビュー、提案の issue と棚卸し |
+| 開発の共通の決まり               | [rules/](rules/README.md)                                      | 役割、OK が要る範囲（まとめ役にも渡す）、流れ、文書、安全、品質             |
+| 呼び出し口のひな形               | [templates/ai-review.yml](templates/ai-review.yml)             | 各リポジトリの `.github/workflows/ai-review.yml`                            |
+| リポジトリだけの部分のひな形     | [templates/ai-review.md](templates/ai-review.md)               | 各リポジトリの `.github/ai-review.md`                                       |
+| 新しいプロジェクトのひな形       | [templates/project/](templates/project/README.md)              | AGENTS.md、文書の地図、リポジトリだけの決まりの型、PR のひな形              |
+| 決定記録                         | [docs/decisions/](docs/decisions/README.md)                    | なぜこの形にしたか                                                          |
 
 各リポジトリに置くのは、呼び出し口の `.github/workflows/ai-review.yml` と、`.github/ai-review.md`（先に読む文書、担当を回すとき、リポジトリだけの観点、検査のコマンド）だけ。レビューの前提を書いた文書など、`.github/ai-review.md` が指す文書は、そのリポジトリに置く。
 
@@ -37,7 +38,13 @@ infra（silmo-yokohama/infra）は性質が違うので、どちらも使わず�
 
 ## 版の決まり
 
-- 呼び出し口は `@v1` のような大きい版のタグで呼ぶ。main にマージしたら `v1` のタグを main の新しいコミットに進め、すべてのリポジトリに一度に効かせる
+- 呼び出し口は `@v1` のような大きい版のタグで呼ぶ。main にマージすると、[.github/workflows/release.yml](.github/workflows/release.yml) が `v1` のタグを main の新しいコミットに進め、すべてのリポジトリに一度に効かせる。`v1.0.1` のような小さい版で呼ばないのは、このリポジトリを直すたびに全リポジトリの呼び出し口を書き換えずに済ませるため
+- 同じワークフローが、`v1` が指したコミットに、変わらない版のタグ（`v1.0.0`、`v1.0.1`…）を付ける。いつ何を配ったかを残し、戻す先を名前で言えるようにするため。`v1` が指すコミットに版のタグがなければ（PC から進めたときなど）、次に動いたときに付ける。版のタグは付けたら動かさない。続けてマージされると、間のマージのコミットには付かないことがある（待っている実行が、あとの実行に置き換わるため）
+- ワークフローが `v1` を進めるのは、今の main の先頭で、今の `v1` からそこまでのコミットが、どれも main にマージされた PR に入っているときだけ。直接 push したコミットがあるとエラーで止まり、そのあとの PR のマージでも、その範囲を含むかぎり止まる。直接 push のエラーが出たら、SilMo さんが確かめるまでほかの PR をマージしない。確かめて配ってよければ、SilMo さんが PC から `v1` を main の先頭へ進め、版のタグも付ける。まずければ、取り消す PR をマージしてから、同じように PC から進める。古い実行を Re-run しても、main の先頭でなければ何もしない。無料プランではブランチを守れないので、PR のブランチをそのまま main へ push すると、GitHub がその PR をマージ済みにし、この確かめを通ることがある
+- ワークフローは、`v1` を今の `v1` の後ろ（main の流れの上）へだけ進める
+- **PC から `v1` を動かすとき:** 同じコミットに版のタグがなければ、次の版のタグ（`v1.0.N`、N は一番大きい番号に 1 を足したもの）も一緒に付ける。戻したことを見つけるのに版のタグを使うため。`v1` も版のタグも、注釈なしのタグにする（`git tag v1.0.N <コミット>`。`-a` は付けない）。注釈付きのタグがあると、ワークフローはエラーで止まる
+- **前の版へ戻すとき:** SilMo さんが手元の PC から `v1` を戻したい版のタグのコミットへ動かす。ワークフローは、`v1` が一番大きい版のタグより前にあるのを見て、そのあとのマージでは `v1` を動かさずにエラーで止まる。まずい変更を取り消す PR をマージしたら、SilMo さんが PC から `v1` をそのマージコミットへ進め、版のタグも付ける。次のマージから、また自動で進む
+- **ワークフローのファイルを変えるマージ:** このジョブのトークンでは、GitHub が `.github/workflows/` を変えるコミットへのタグの移動を拒むことがある。そのときはジョブがエラーで止まり、`v1` も版のタグも動かない。SilMo さんが PC から `v1` をそのマージコミットへ進め、版のタグも付ける
 - 再利用ワークフローは、手順を渡す action も同じタグ（`silmo-yokohama/ai-review/prompt@v1`）で呼ぶ。タグを進めると、ワークフローと手順が同じコミットにそろう
 - 呼び出し口の書き換えが要る変更（入力の名前を変える、権限を足すなど）は、`v2` のタグを作る。直すものは下の「`v2` に移るとき」にある
 - このリポジトリを変える PR は、[OK が要る範囲](rules/approval.md#ok-が要る変更) のとおり、すべてマージの前に SilMo さんの OK を待つ
@@ -59,6 +66,7 @@ AWS のログインの入口と役割（`github-actions-claude-code`）、トー
 ## 権限
 
 - Action は、Claude の GitHub アプリではなく、このジョブだけの GitHub のトークンで動く。ジョブの権限は、コードを読む、PR に書き込む、検査の結果を読む、AWS にログインする、の 4 つだけで、push はできない
+- ワークフローのうち、タグを書き換えるのは main への push で動く [.github/workflows/release.yml](.github/workflows/release.yml) だけにする（ほかは `contents: read`）。権限は `contents: write` で、これはブランチへの push もできるが、スクリプトはコードを取り出さず、タグの ref を作る・動かすことだけを書き込みに使う。無料プランの非公開リポジトリにはタグの守りがないので、書き込める人と、`contents: write` を持つワークフローをブランチに足した push からは、タグを動かせる。`.github/` の変更はセキュリティの担当が見る
 - 使ってよい道具は、ファイルを読む道具、結果の `review.json` を書く `Write`、担当を回す `Agent` と `Task`、`gh api`、読むための `git` に、呼び出し口の `extra-allowed-tools` で足した検査のコマンドだけ
 - 検査のコマンドは PR のコードを動かすので、PR のコードからは、このジョブの GitHub のトークン（PR に書き込める）、Claude のトークン、AWS の一時的な鍵（1 時間で切れ、トークンのパラメータを読むことしかできない）が見える。PR を出すのは SilMo さんと作業する AI と Dependabot だけなので、これを受け入れている
 - PR の中で呼び出し口を書き換えると、その PR のレビューは書き換えた設定で動く。GitHub の無料プランの非公開リポジトリではこれを止められないので、`.github/` の変更はセキュリティの担当が見る
