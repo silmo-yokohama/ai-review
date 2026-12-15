@@ -66,7 +66,7 @@ AWS のログインの入口と役割（`github-actions-claude-code`）、トー
 ## 権限
 
 - Action は、Claude の GitHub アプリではなく、このジョブだけの GitHub のトークンで動く。ジョブの権限は、コードを読む、PR に書き込む、検査の結果を読む、AWS にログインする、の 4 つだけで、push はできない
-- ワークフローのうち、タグを書き換えるのは main への push で動く [.github/workflows/release.yml](.github/workflows/release.yml) だけにする（ほかは `contents: read`）。権限は `contents: write` で、これはブランチへの push もできるが、スクリプトはコードを取り出さず、タグの ref を作る・動かすことだけを書き込みに使う。無料プランの非公開リポジトリにはタグの守りがないので、書き込める人と、`contents: write` を持つワークフローをブランチに足した push からは、タグを動かせる。`.github/` の変更はセキュリティの担当が見る
+- ワークフローのうち、タグを書き換えるのは main への push で動く [.github/workflows/release.yml](.github/workflows/release.yml) だけにする（ほかは `contents: read`）。権限は `contents: write` と、PR を読むための `pull-requests: read`。`contents: write` はブランチへの push もできるが、スクリプトはコードを取り出さず、タグの ref を作る・動かすことだけを書き込みに使う。無料プランの非公開リポジトリにはタグの守りがないので、書き込める人と、`contents: write` を持つワークフローをブランチに足した push からは、タグを動かせる。`.github/` の変更はセキュリティの担当が見る
 - 使ってよい道具は、ファイルを読む道具、結果の `review.json` を書く `Write`、担当を回す `Agent` と `Task`、`gh api`、読むための `git` に、呼び出し口の `extra-allowed-tools` で足した検査のコマンドだけ
 - 検査のコマンドは PR のコードを動かすので、PR のコードからは、このジョブの GitHub のトークン（PR に書き込める）、Claude のトークン、AWS の一時的な鍵（1 時間で切れ、トークンのパラメータを読むことしかできない）が見える。PR を出すのは SilMo さんと作業する AI と Dependabot だけなので、これを受け入れている
 - PR の中で呼び出し口を書き換えると、その PR のレビューは書き換えた設定で動く。GitHub の無料プランの非公開リポジトリではこれを止められないので、`.github/` の変更はセキュリティの担当が見る

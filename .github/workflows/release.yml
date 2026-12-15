@@ -26,6 +26,8 @@ jobs:
       # 版のタグを作り、v1 を進めるため。この権限は、タグのほかに、main を含むブランチへの push もできる。
       # スクリプトは、コードを取り出さず、タグの ref（refs/tags/…）を作る・動かすことだけを書き込みに使う（git/refs への POST と、git/refs/tags/v1 への PATCH）
       contents: write
+      # 配る範囲のコミットが、main にマージされた PR に入っているかを読むため（commits/{sha}/pulls）。読むだけ
+      pull-requests: read
     steps:
       - name: v1 を進め、版のタグを付ける
         env:
