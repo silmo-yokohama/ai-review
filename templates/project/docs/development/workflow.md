@@ -14,12 +14,10 @@
 
 共通の [OK が要る変更](https://github.com/silmo-yokohama/ai-review/blob/v1/rules/approval.md#ok-が要る変更) が、このリポジトリでどれに当たるか。読み方は共通の [各リポジトリが書くこと](https://github.com/silmo-yokohama/ai-review/blob/v1/rules/approval.md#各リポジトリが書くこと) のとおり（足すものだけで、ゆるめられない）。
 
-- **画面を描く部品:** {例: `next`、`react`、`tailwindcss`}
-- **migration:** {例: `supabase/migrations/`}
-- **依存の定義と lock、取り込みの設定:** {例: `package.json` の依存、`package-lock.json`、`.npmrc`}
-- **アプリの設定:** {例: `next.config.ts`}
-- **守りが書いてある文書:** {例: `docs/specs/architecture.md`、`docs/development/review-context.md`}
-- **このリポジトリだけで足す項目:** {なければ「なし」}
+ファイルの場所や部品の版で決まるもの（画面を描く部品、migration、依存の定義と lock、取り込みの設定、アプリの設定、守りが書いてある文書など）は、[担当と OK の一覧](../../.github/ai-review-rules.yml) が正本。AI レビューはこの一覧で判定する。ここには、それで決まらないものだけを書く。
+
+- **ファイルの場所で決まらない当てはめ:** {例: `package.json` の `scripts` のうち検査の並び。なければ「なし」}
+- **このリポジトリだけで足す項目:** {ファイルの場所で決まるものは一覧に書く。ここにはそれ以外を書く。なければ「なし」}
 
 ## データベースの変更
 

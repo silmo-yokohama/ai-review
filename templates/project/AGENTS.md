@@ -12,6 +12,8 @@ SilMo さんの開発リポジトリで共通の決まりは、非公開のリ�
 gh api "repos/silmo-yokohama/ai-review/contents/rules/README.md?ref=v1" -H "Accept: application/vnd.github.raw"
 ```
 
+共通の決まりを読めないときは、作業を始めずに SilMo さんに伝える。決まりを知らないまま進めないため。
+
 ## 作業の前に読むもの
 
 | 知りたいこと                                      | 正本                                                                                                        |
@@ -27,6 +29,7 @@ gh api "repos/silmo-yokohama/ai-review/contents/rules/README.md?ref=v1" -H "Acce
 | このリポジトリの進め方（入口、OK の当てはめなど） | [docs/development/workflow.md](docs/development/workflow.md)                                                |
 | このリポジトリの品質の決まり（検査、書き方）      | [docs/development/quality.md](docs/development/quality.md)                                                  |
 | このリポジトリだけのレビューの観点                | [.github/ai-review.md](.github/ai-review.md)                                                                |
+| OK が要るファイルと部品、回す担当                 | [.github/ai-review-rules.yml](.github/ai-review-rules.yml)                                                  |
 | なぜそう決めたか                                  | [docs/decisions/](docs/decisions/README.md)                                                                 |
 
 文書の一覧は [docs/README.md](docs/README.md) にある。

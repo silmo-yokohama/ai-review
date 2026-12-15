@@ -1,11 +1,12 @@
 # 仕様: README.md
-# 共通のレビューの手順（review-prompt.md）に、対象のリポジトリと PR の番号と、
+# 共通のレビューの手順（review-prompt.md）に、対象のリポジトリと PR の番号、機械の判定（README の担当と OK の一覧）、
 # SilMo さんの OK が要る範囲の文書（どれを添えるかは README の動き方）を添えて出す。
+# 機械の判定は、このリポジトリの同じ版の scripts/judge-review.mjs で出す。判定できなくても、この action は止めない。
 # 呼び出し元のリポジトリの GitHub のトークンでは、この非公開のリポジトリを checkout できない。
 # action として使うと、GitHub がこのリポジトリの中身ごと取り込むので、手順のファイルを読める。
 # 再利用ワークフロー（.github/workflows/review.yml）から、同じ版のタグで呼ぶ。
 name: AI review prompt
-description: 共通のレビューの手順を、対象のリポジトリと PR の番号、OK が要る範囲を添えて出す
+description: 共通のレビューの手順を、対象のリポジトリと PR の番号、機械の判定、OK が要る範囲を添えて出す
 
 inputs:
   repository:
@@ -16,6 +17,9 @@ inputs:
     required: true
   manual:
     description: Actions から手で流した再レビューなら true
+    required: true
+  token:
+    description: 対象の PR と、base の担当と OK の一覧を読む GitHub のトークン
     required: true
 
 outputs:
@@ -30,12 +34,18 @@ runs:
       shell: bash
       run: |
         if [ "${MANUAL}" = "true" ]; then manual="はい"; else manual="いいえ"; fi
+        # スクリプトは判定できないときも理由を出して終わる。それでも動かなかったとき（Node がないなど）の分をここで受ける
+        if ! judged="$(node "${GITHUB_ACTION_PATH}/../scripts/judge-review.mjs" "${REPOSITORY}" "${PR_NUMBER}")" || [ -z "${judged}" ]; then
+          judged="$(printf '%s\n\n%s' "## 機械の判定" "判定できなかった: 判定のスクリプトが動かなかった")"
+        fi
         {
           delim="REVIEW_PROMPT_$(openssl rand -hex 16)"
           echo "text<<${delim}"
           echo "リポジトリ: ${REPOSITORY}"
           echo "PR の番号: ${PR_NUMBER}"
           echo "手で流した再レビュー: ${manual}"
+          echo
+          echo "${judged}"
           echo
           cat "${GITHUB_ACTION_PATH}/review-prompt.md"
           for rule in approval safety; do
@@ -53,3 +63,4 @@ runs:
         REPOSITORY: ${{ inputs.repository }}
         PR_NUMBER: ${{ inputs.pr-number }}
         MANUAL: ${{ inputs.manual }}
+        GH_TOKEN: ${{ inputs.token }}
