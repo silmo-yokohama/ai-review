@@ -11,7 +11,9 @@ export const REVIEW_AUTHOR = "github-actions[bot]";
 export const REVIEW_OK_LABEL = "SilMo さんの OK:";
 const OK_HEADING = "SilMo さんの OK";
 const ACCEPTED_HEADING = "受け入れる警告";
-// PR の中から GITHUB_TOKEN で動くものを変えられる場所。ここを変える PR は、AI レビューの書き手の名前を信じきれない
+// PR の中から GITHUB_TOKEN で動くものを変えられる場所。ここに触れる PR は、AI レビューの書き手の名前を信じきれない。
+// 前提: 書き込みの権限で PR のファイルを動かすワークフローが、ここのほかにないこと（ai-review はそう。
+// 各リポジトリでこの前提が崩れると、ここに触れずに同じ名前でレビューを出せる。README の「AI レビューの見分け方」）
 export const WORKFLOW_PATHS = [".github/workflows/", ".github/actions/"];
 // 検査の結果のうち、合格として扱うもの
 const PASSING = new Set(["success", "neutral", "skipped"]);
@@ -212,12 +214,15 @@ export function evaluate(api, repo, number, { ok } = {}) {
           : "";
   // AI レビューの書き手は名前でしか見分けられず、PR がワークフローを足したり変えたりすれば同じ名前で出せる。
   // そういう PR は、AI レビューが何と言っても要るとする
-  const workflows = changedWorkflows(api, repo, number, pr.changed_files);
+  const workflows = changedWorkflows(api, repo, number, {
+    changedFiles: pr.changed_files,
+    commits: pr.commits,
+  });
   const workflowOk =
     workflows === null
       ? "。変わったファイルを読みきれず、ワークフローを変えていないと確かめられないので要るとした"
       : workflows.length > 0
-        ? `。ワークフローを変える（${workflows.slice(0, 3).join("、")}${workflows.length > 3 ? ` ほか ${workflows.length - 3} 件` : ""}）ので要るとした`
+        ? `。ワークフローに触れる（${workflows.slice(0, 3).join("、")}${workflows.length > 3 ? ` ほか ${workflows.length - 3} 件` : ""}）ので要るとした`
         : "";
   const okRequired =
     okBody.required ||
@@ -300,36 +305,66 @@ export function evaluate(api, repo, number, { ok } = {}) {
 }
 
 /**
- * PR が変えた、GITHUB_TOKEN で動くもの（WORKFLOW_PATHS の下）のファイルを返す。名前を変えたものは前の名前も見る。
+ * PR が触れた、GITHUB_TOKEN で動くもの（WORKFLOW_PATHS の下）のファイルを返す。最後の差分だけでなく、PR のコミットの 1 つ 1 つも見る
+ * （途中のコミットで足して、あとで消したワークフローも、そのあいだに動けるため）。名前を変えたものは前の名前も見る。
+ * base を取り込んだマージのコミットも見るので、base で変わったワークフローにも当たる（迷ったら要るの向き）。
  * 読みきれないとき（GitHub が全部を返さない、読む途中で失敗した）は null（確かめられないので、呼ぶ側は要るとする）。
  * @param {Function} api
  * @param {string} repo
  * @param {number} number
- * @param {number} [expected] PR が言う変わったファイルの数
+ * @param {{changedFiles?: number, commits?: number}} [expected] PR が言う変わったファイルとコミットの数
  * @returns {string[] | null}
  */
-export function changedWorkflows(api, repo, number, expected) {
-  let files;
+export function changedWorkflows(api, repo, number, expected = {}) {
+  const touched = new Set();
+  const add = (files) => {
+    for (const file of files) {
+      for (const name of [file?.filename, file?.previous_filename]) {
+        if (
+          typeof name === "string" &&
+          WORKFLOW_PATHS.some((prefix) => name.startsWith(prefix))
+        ) {
+          touched.add(name);
+        }
+      }
+    }
+  };
   try {
-    files = fetchAll(api, `repos/${repo}/pulls/${number}/files`, {
+    const files = fetchAll(api, `repos/${repo}/pulls/${number}/files`, {
       maxPages: 30,
     });
+    if (
+      typeof expected.changedFiles === "number" &&
+      files.length < expected.changedFiles
+    ) {
+      return null;
+    }
+    add(files);
+    // GitHub が PR のコミットを返すのは 250 件まで
+    const commits = fetchAll(api, `repos/${repo}/pulls/${number}/commits`, {
+      maxPages: 3,
+    });
+    if (
+      typeof expected.commits === "number" &&
+      commits.length < expected.commits
+    ) {
+      return null;
+    }
+    for (const commit of commits) {
+      add(
+        fetchAll(api, `repos/${repo}/commits/${commit.sha}`, {
+          maxPages: 30,
+          pick: (result) => result?.files ?? [],
+        }),
+      );
+    }
   } catch (error) {
     if (error instanceof ToolError) {
       return null;
     }
     throw error;
   }
-  if (typeof expected === "number" && files.length < expected) {
-    return null;
-  }
-  return files
-    .flatMap((file) => [file.filename, file.previous_filename])
-    .filter(
-      (name) =>
-        typeof name === "string" &&
-        WORKFLOW_PATHS.some((prefix) => name.startsWith(prefix)),
-    );
+  return [...touched];
 }
 
 /** コミットの check run を全部読む。この道は並びでなく { check_runs } の形で返る */

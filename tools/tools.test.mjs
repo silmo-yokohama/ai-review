@@ -96,6 +96,8 @@ function prWorld({
   statuses = [],
   files = [{ filename: "tools/x.mjs" }],
   changedFiles = files.length,
+  commitFiles = {},
+  commitCount = 3,
   mergeable = true,
   state = "open",
   draft = false,
@@ -113,6 +115,7 @@ function prWorld({
       head: { sha: HEAD },
       mergeable,
       changed_files: changedFiles,
+      commits: commitCount,
     },
     "GET repos/o/r/pulls/5/files": files,
     [`GET repos/o/r/commits/${HEAD}/check-runs`]: { check_runs: checkRuns },
@@ -122,10 +125,20 @@ function prWorld({
       { resolved: true, path: "b.js", comment_ids: [12] },
     ],
     "GET repos/o/r/pulls/5/commits": [
-      { commit: { message: "feat: 足す\n\n- 中身" }, parents: [{}] },
-      { commit: { message: "Merge branch 'main'" }, parents: [{}, {}] },
-      { commit: { message: "fix: 指摘を直す" }, parents: [{}] },
+      { sha: "c1", commit: { message: "feat: 足す\n\n- 中身" }, parents: [{}] },
+      {
+        sha: "c2",
+        commit: { message: "Merge branch 'main'" },
+        parents: [{}, {}],
+      },
+      { sha: "c3", commit: { message: "fix: 指摘を直す" }, parents: [{}] },
     ],
+    ...Object.fromEntries(
+      ["c1", "c2", "c3"].map((sha) => [
+        `GET repos/o/r/commits/${sha}`,
+        { sha, files: commitFiles[sha] ?? [{ filename: "tools/x.mjs" }] },
+      ]),
+    ),
     "PUT repos/o/r/pulls/5/merge": merge,
   };
 }
@@ -796,12 +809,23 @@ describe("merge-pr", () => {
     );
   });
 
-  it("ワークフローを変える PR と、変わったファイルを読みきれない PR は、AI レビューが要らないと言っても --ok が要る", () => {
+  it("ワークフローに触れる PR と、変わったファイルやコミットを読みきれない PR は、AI レビューが要らないと言っても --ok が要る", () => {
     for (const [world, why] of [
       [
         prWorld({ files: [{ filename: ".github/workflows/fake.yml" }] }),
-        /ワークフローを変える（\.github\/workflows\/fake\.yml）/,
+        /ワークフローに触れる（\.github\/workflows\/fake\.yml）/,
       ],
+      [
+        // 途中のコミットで足して、あとのコミットで消した
+        prWorld({
+          commitFiles: {
+            c1: [{ filename: ".github/workflows/x.yml" }],
+            c3: [{ filename: ".github/workflows/x.yml" }],
+          },
+        }),
+        /ワークフローに触れる（\.github\/workflows\/x\.yml）/,
+      ],
+      [prWorld({ commitCount: 251 }), /読みきれず/],
       [
         prWorld({
           files: [
