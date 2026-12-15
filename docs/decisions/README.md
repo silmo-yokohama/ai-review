@@ -15,6 +15,7 @@
 | [0004](ai-review/0004-release-v1-on-merge.md)         | main へのマージで v1 を進め、版のタグを付ける        | 一部変更（0005） | [README の版の決まり](../../README.md#版の決まり)                                        |
 | [0005](ai-review/0005-release-v1-reads-pulls.md)      | v1 を配るワークフローに PR を読む権限を足す          | 決定             | [README の権限](../../README.md#権限)                                                    |
 | [0006](ai-review/0006-judge-with-rules-list.md)       | 担当と OK の一覧をデータで持ち、スクリプトで判定する | 決定             | [README の担当と OK の一覧](../../README.md#担当と-ok-の一覧)                            |
+| [0007](ai-review/0007-tools-for-working-ai.md)        | 作業する AI の道具を、このリポジトリの tools/ に置く | 決定             | [README の作業する AI の道具](../../README.md#作業する-ai-の道具)                        |
 
 ### 開発の決まり
 
