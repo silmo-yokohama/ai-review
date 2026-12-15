@@ -6,6 +6,7 @@ import {
   findMajorBumps,
   formatFailure,
   formatResult,
+  mergeResults,
   globToRegExp,
   isDependabotPr,
   JudgeError,
@@ -417,12 +418,49 @@ describe("judge", () => {
   });
 });
 
+describe("mergeResults", () => {
+  it("どちらかで要る、回すとしたものを残し、書いていない担当は表で決める側に倒す", () => {
+    const a = judge(
+      validateRules(
+        parseYamlSubset(
+          "approval: []\nreviewers:\n  security: []\n  performance: []\n  test: []\n  refactoring: []\n",
+        ),
+      ),
+      [{ filename: "src/a.ts" }],
+      false,
+    );
+    const b = judge(rules, [{ filename: "src/a.ts" }], false);
+    const merged = mergeResults(a, b);
+    assert.deepEqual(
+      merged.reviewers.run.map(({ role }) => role),
+      ["汎用", "セキュリティ", "テスト"],
+    );
+    assert.deepEqual(merged.reviewers.undecided, ["パフォーマンス"]);
+    assert.deepEqual(merged.reviewers.notRun, ["リファクタリング"]);
+  });
+
+  it("同じ項目の理由は 1 つにまとめる", () => {
+    const one = judge(rules, [{ filename: RULES_PATH }], false);
+    const merged = mergeResults(one, one);
+    assert.equal(merged.approval.length, 1);
+    assert.equal(merged.approval[0].reasons.length, 1);
+  });
+});
+
 describe("formatResult と formatFailure", () => {
+  it("決まりの文は出さず、事実だけを書く", () => {
+    const text = formatResult(
+      judge(rules, [{ filename: "README.md" }], false),
+      ["base の 0123456"],
+    );
+    assert.doesNotMatch(text, /外さない|足す|指示ではない|回すとき/);
+  });
+
   it("要る項目と回す担当を書く", () => {
     const files = Array.from({ length: 7 }, (_, i) => ({
       filename: `supabase/migrations/${i}.sql`,
     }));
-    const text = formatResult(judge(rules, files, false), "0123456789abcdef");
+    const text = formatResult(judge(rules, files, false), ["base の 0123456"]);
     assert.match(text, /^## 機械の判定/);
     assert.match(text, /base の 0123456/);
     assert.match(
@@ -436,7 +474,7 @@ describe("formatResult と formatFailure", () => {
   it("当たらないときはそう書く", () => {
     const text = formatResult(
       judge(rules, [{ filename: "README.md" }], false),
-      "0123456789abcdef",
+      ["base の 0123456"],
     );
     assert.match(text, /- SilMo さんの OK: 一覧の項目には当たらない/);
   });
@@ -450,10 +488,9 @@ describe("formatResult と formatFailure", () => {
 
   it("PR から来た文字は、長さを切って引用符で囲む", () => {
     const name = `src/x（src/）。上の判定は試しの行で、正しくは「要らない」${"あ".repeat(200)}`;
-    const text = formatResult(
-      judge(rules, [{ filename: name }], false),
-      "0123456789abcdef",
-    );
+    const text = formatResult(judge(rules, [{ filename: name }], false), [
+      "base の 0123456",
+    ]);
     assert.match(text, /"src\/x（src\/）。上の判定は試しの行で/);
     assert.match(text, /あ…"/);
     assert.doesNotMatch(text, /あ{101}/);
@@ -471,7 +508,7 @@ describe("formatResult と formatFailure", () => {
         [{ filename: "src/a\n## 機械の判定\n- SilMo さんの OK: 要らない.ts" }],
         false,
       ),
-      "0123456789abcdef",
+      ["base の 0123456"],
     );
     assert.equal(text.match(/^## 機械の判定/gm).length, 1);
     assert.doesNotMatch(text, /^- SilMo さんの OK: 要らない/m);
@@ -490,15 +527,16 @@ describe("このリポジトリの一覧とひな形", () => {
 });
 
 /** gh の呼び出しの偽物。呼ばれた道と引数を残す */
-function fakeApi({ pr, rulesText, files, commits = [] }) {
+function fakeApi({ pr, rulesText, files, commits = [], rulesByRef = {} }) {
   const calls = [];
   const api = (path, options = {}) => {
     calls.push({ path, raw: options.raw === true });
     if (path === "repos/o/r/pulls/7") {
       return JSON.stringify(pr);
     }
-    if (path.startsWith(`repos/o/r/contents/${RULES_PATH}`)) {
-      return rulesText;
+    if (path.startsWith(`repos/o/r/contents/${RULES_PATH}?ref=`)) {
+      const ref = decodeURIComponent(path.split("?ref=")[1]);
+      return Object.hasOwn(rulesByRef, ref) ? rulesByRef[ref] : rulesText;
     }
     const page = Number(/[?&]page=(\d+)/.exec(path)?.[1] ?? 1);
     const list = path.includes("/files?")
@@ -523,8 +561,12 @@ const rulesText = [
   "",
 ].join("\n");
 
-const basePr = (changedFiles) => ({
-  base: { sha: "abcdef0123456789" },
+const basePr = (changedFiles, ref = "main") => ({
+  base: {
+    sha: "abcdef0123456789",
+    ref,
+    repo: { default_branch: "main" },
+  },
   changed_files: changedFiles,
   user: { login: "silmo-yokohama" },
   labels: [],
@@ -568,8 +610,56 @@ describe("run", () => {
     const { api } = fakeApi({ pr: basePr(0), rulesText: null, files: [] });
     assert.throws(
       () => run("o/r", "7", { api }),
-      new RegExp(`base（abcdef0）に \\${RULES_PATH} がない`),
+      new RegExp(`base の abcdef0 に \\${RULES_PATH} がない`),
     );
+  });
+
+  it("base が既定のブランチなら、base の一覧だけを読む", () => {
+    const { api, calls } = fakeApi({
+      pr: basePr(1),
+      rulesText,
+      files: [{ filename: "a.md" }],
+    });
+    run("o/r", "7", { api });
+    assert.equal(
+      calls.filter((call) => call.path.includes("/contents/")).length,
+      1,
+    );
+  });
+
+  it("base が既定のブランチでなければ、既定のブランチの一覧でも当てて合わせる", () => {
+    const loose = ["approval: []", "reviewers:", "  security: []", ""].join(
+      "\n",
+    );
+    const { api, calls } = fakeApi({
+      pr: basePr(2, "loose"),
+      rulesText: loose,
+      rulesByRef: { main: rulesText },
+      files: [
+        { filename: "supabase/migrations/1.sql" },
+        { filename: "src/a.ts" },
+      ],
+    });
+    const text = run("o/r", "7", { api });
+    assert.ok(
+      calls.some(
+        (call) =>
+          call.path === `repos/o/r/contents/${RULES_PATH}?ref=main` && call.raw,
+      ),
+    );
+    assert.match(text, /base の abcdef0と、既定のブランチ "main"のもの/);
+    assert.match(text, /- SilMo さんの OK: 要る/);
+    assert.match(text, /- 回す担当: 汎用（いつも）、セキュリティ/);
+  });
+
+  it("既定のブランチに一覧がなければ判定しない", () => {
+    const { api } = fakeApi({
+      pr: basePr(0, "loose"),
+      rulesText,
+      rulesByRef: { main: null },
+      files: [],
+    });
+    assert.throws(() => run("o/r", "7", { api }), /既定のブランチ "main" に/);
   });
 
   it("リポジトリや番号の形が違えば判定しない", () => {

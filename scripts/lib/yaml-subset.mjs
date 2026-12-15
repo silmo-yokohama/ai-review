@@ -11,17 +11,10 @@ export class YamlSubsetError extends Error {}
 const KEY_LINE = /^([A-Za-z0-9_-]+):(?:[ ]+(.*))?$/;
 // YAML で特別な意味を持つ文字で始まる、引用符なしの文字列は受け付けない（* は別名、& は名前付けなど）
 const SPECIAL_START = /^[*&!|>%@`{}[\],'"?:#-]/;
-// YAML では null や数でない値になる語。ここでは使わないので、読み違えないようエラーにする
-const NON_STRING_WORDS = new Set([
-  "null",
-  "Null",
-  "NULL",
-  "~",
-  "True",
-  "TRUE",
-  "False",
-  "FALSE",
-]);
+// YAML で null になる語。ここでは使わないので、読み違えないようエラーにする
+const NULL_WORDS = new Set(["null", "Null", "NULL", "~"]);
+// JavaScript のオブジェクトで特別な意味を持つ名前。自分の項目にならず、知らない名前のチェックもすり抜けるのでエラーにする
+const RESERVED_KEYS = new Set(["__proto__"]);
 
 // YAML 1.1 で真偽値になる語。大文字と小文字を区別せずに見る（true と false は真偽値として読む）
 const BOOLEAN_LIKE_WORDS = new Set(["y", "n", "yes", "no", "on", "off"]);
@@ -87,7 +80,7 @@ function toLines(text) {
   return result;
 }
 
-/** 引用符の外の、空白のあとか行頭の # から後ろを消す */
+/** 引用符の外の、空白かタブのあとか行頭の # から後ろを消す（YAML と同じ） */
 function stripComment(text, number) {
   let quote = null;
   for (let i = 0; i < text.length; i += 1) {
@@ -108,7 +101,10 @@ function stripComment(text, number) {
       }
     } else if (ch === '"' || ch === "'") {
       quote = ch;
-    } else if (ch === "#" && (i === 0 || text[i - 1] === " ")) {
+    } else if (
+      ch === "#" &&
+      (i === 0 || text[i - 1] === " " || text[i - 1] === "\t")
+    ) {
       return text.slice(0, i);
     }
   }
@@ -178,6 +174,9 @@ function parseMapping(lines, start, indent) {
       );
     }
     const [, key, rest] = match;
+    if (RESERVED_KEYS.has(key)) {
+      throw new YamlSubsetError(`${line.number} 行目: ${key} は名前に使えない`);
+    }
     if (Object.hasOwn(map, key)) {
       throw new YamlSubsetError(`${line.number} 行目: ${key} が 2 回ある`);
     }
@@ -290,7 +289,7 @@ function parseScalar(text, number) {
   if (text === "false") {
     return false;
   }
-  if (NON_STRING_WORDS.has(text)) {
+  if (NULL_WORDS.has(text)) {
     throw new YamlSubsetError(
       `${number} 行目: ${text} は使えない。文字列なら引用符で囲む`,
     );
