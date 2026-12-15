@@ -1,8 +1,10 @@
 # 仕様: README.md#版の決まり
-# main にマージされたら、そのコミットに変わらない版のタグ（v1.0.N）を付け、v1 のタグを進める。
+# main にマージされたら、v1 のタグをそのマージコミットに進め、変わらない版のタグ（v1.0.N）を付ける。
 # このリポジトリの PR は、すべて SilMo さんの OK を待ってからマージするので、マージの OK が、そのまま全リポジトリに配る OK になる。
-# タグを書き換えられるのはこのジョブだけにする。ほかのワークフロー（AI レビュー）には書き込みの権限を渡さない。
+# そのため、PR のマージでない main への push（直接 push）は配らない。今の main の先頭でないコミット（古い実行の Re-run など）も配らない。
+# ワークフローのうち、タグを書き換えるのはこのジョブだけにする。ほかのワークフロー（AI レビュー）には書き込みの権限を渡さない。
 # 版のタグは付けたら動かさない。v1 は、今の v1 の後ろ（main の流れの上）へだけ進め、戻したり、別の流れへ動かしたりはしない。
+# SilMo さんが v1 を前の版へ戻したあとは、PC から進め直すまで、v1 を動かさない。
 name: Release v1
 
 on:
@@ -12,7 +14,7 @@ on:
 permissions: {}
 
 concurrency:
-  # 続けてマージされても、1 つずつ順に動かす
+  # 同時には動かさない。待っている実行は、あとから来た実行に置き換わる（間のコミットには版のタグが付かないことがある）
   group: release-v1
   cancel-in-progress: false
 
@@ -21,15 +23,37 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
-      contents: write # 版のタグを作り、v1 を進めるため。コードは取り出さず、GitHub の API だけを使う
+      # 版のタグを作り、v1 を進めるため。この権限は、タグのほかに、main を含むブランチへの push もできる。
+      # スクリプトは、コードを取り出さず、タグの API（git/refs/tags）だけを書き込みに使う
+      contents: write
     steps:
-      - name: 版のタグを付け、v1 を進める
+      - name: v1 を進め、版のタグを付ける
         env:
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
           repo="${GITHUB_REPOSITORY}"
+
+          # 今の main の先頭でなければ配らない（古い実行の Re-run や、あとのマージに追い越された実行）
+          head="$(gh api "repos/${repo}/git/ref/heads/main" --jq '.object.sha')"
+          if [ "${head}" != "${SHA}" ]; then
+            echo "${SHA} は今の main の先頭（${head}）でない。何もしない"
+            exit 0
+          fi
+
+          # main に入った PR のマージコミットでなければ配らない（直接 push）。PR との結び付きが遅れることがあるので、少し待って確かめ直す
+          merged=0
+          for _ in 1 2 3; do
+            merged="$(gh api "repos/${repo}/commits/${SHA}/pulls" \
+              --jq '[.[] | select(.merged_at != null and .base.ref == "main" and .merge_commit_sha == env.SHA)] | length')"
+            [ "${merged}" -gt 0 ] && break
+            sleep 10
+          done
+          if [ "${merged}" -eq 0 ]; then
+            echo "::error::${SHA} は main に入った PR のマージコミットでない（直接 push など）。v1 は動かさない。SilMo さんに確かめる"
+            exit 1
+          fi
 
           # 今の v1 が指すコミット。v1 は注釈なしのタグ（コミットを直接指す）であることを前提にする
           v1_ref="$(gh api "repos/${repo}/git/ref/tags/v1")"
@@ -39,39 +63,56 @@ jobs:
           fi
           current="$(jq -r '.object.sha' <<< "${v1_ref}")"
 
-          # main の新しいコミットが、今の v1 の後ろにあるかを確かめる
+          # 版のタグ（v1.0.N）の一覧。番号の一番大きいものを、最後に配った版とする
+          tags="$(gh api "repos/${repo}/git/matching-refs/tags/v1.0.")"
+          latest="$(jq -c '[.[] | (.ref | capture("^refs/tags/v1\\.0\\.(?<n>0|[1-9][0-9]*)$")?) as $m
+            | select($m != null) | {n: ($m.n | tonumber), sha: .object.sha}] | max_by(.n) // empty' <<< "${tags}")"
+
+          # v1 が最後に配った版より前にあれば、SilMo さんが戻している。まずい変更を取り消すまで配らない
+          if [ -n "${latest}" ]; then
+            latest_sha="$(jq -r '.sha' <<< "${latest}")"
+            if [ "${latest_sha}" != "${current}" ]; then
+              back="$(gh api "repos/${repo}/compare/${current}...${latest_sha}" --jq '.status')"
+              if [ "${back}" != "behind" ]; then
+                echo "::error::v1（${current}）は、最後に配った版（${latest_sha}）より前に戻されている。v1 は動かさない。SilMo さんが PC から進め直すまで待つ"
+                exit 1
+              fi
+            fi
+          fi
+
+          # main の先頭が、今の v1 の後ろにあるかを確かめる
           status="$(gh api "repos/${repo}/compare/${current}...${SHA}" --jq '.status')"
           case "${status}" in
-            ahead) ;;
+            ahead)
+              # v1 を進める。force=false なので、GitHub も今の v1 の後ろへの移動かを確かめる。
+              # 版のタグより先に動かし、配れなかったときに配っていない版のタグが残らないようにする
+              if ! gh api -X PATCH "repos/${repo}/git/refs/tags/v1" -f "sha=${SHA}" -F force=false > /dev/null; then
+                echo "::error::v1 を ${SHA} に進められなかった。ワークフローのファイルを変えるマージでは、GitHub がこのトークンでの移動を拒むことがある。SilMo さんが PC から v1 を進める（README.md#版の決まり）"
+                exit 1
+              fi
+              echo "v1 を ${current} から ${SHA} に進めた" | tee -a "${GITHUB_STEP_SUMMARY}" ;;
             identical)
-              echo "v1 はもう ${SHA} を指している。何もしない"
-              exit 0 ;;
+              # 前の実行が v1 を進めたあと、版のタグを付ける前に止まったとき、または SilMo さんが PC から進めたとき
+              echo "v1 はもう ${SHA} を指している。版のタグだけを確かめる" ;;
             behind)
-              echo "v1 はもっと新しいコミットを指している（あとのマージで先に進んだ）。何もしない"
+              echo "v1 はもっと新しいコミットを指している。何もしない"
               exit 0 ;;
             *)
               echo "::error::v1（${current}）と ${SHA} が別の流れにある（${status}）。v1 は動かさない。SilMo さんに確かめる"
               exit 1 ;;
           esac
 
-          # 変わらない版のタグ。v1.0.N の N を 1 つ増やす。まだなければ v1.0.0。
-          # 動き直したときに同じコミットへ 2 つ付けないよう、もう付いていればそれを使う
-          tags="$(gh api "repos/${repo}/git/matching-refs/tags/v1.0.")"
-          version="$(jq -r --arg sha "${SHA}" '.[] | select(.object.sha == $sha) | .ref | sub("^refs/tags/"; "")' <<< "${tags}" \
-            | grep -E '^v1\.0\.[0-9]+$' | head -n 1 || true)"
+          # 変わらない版のタグ。同じコミットにもう付いていれば、それを使う。なければ、一番大きい N に 1 を足す（まだなければ v1.0.0）
+          version="$(jq -r --arg sha "${SHA}" '[.[] | select(.object.sha == $sha) | .ref
+            | select(test("^refs/tags/v1\\.0\\.(0|[1-9][0-9]*)$")) | sub("^refs/tags/"; "")] | first // empty' <<< "${tags}")"
           if [ -z "${version}" ]; then
-            last="$(jq -r '.[].ref' <<< "${tags}" \
-              | sed -n 's#^refs/tags/v1\.0\.\([0-9][0-9]*\)$#\1#p' | sort -n | tail -n 1)"
-            if [ -z "${last}" ]; then
+            if [ -z "${latest}" ]; then
               next=0
             else
-              next=$((last + 1))
+              next="$(jq -r '.n + 1' <<< "${latest}")"
             fi
             version="v1.0.${next}"
             gh api -X POST "repos/${repo}/git/refs" -f "ref=refs/tags/${version}" -f "sha=${SHA}" > /dev/null
           fi
 
-          # v1 を進める。force=false なので、GitHub も今の v1 の後ろへの移動かを確かめる
-          gh api -X PATCH "repos/${repo}/git/refs/tags/v1" -f "sha=${SHA}" -F force=false > /dev/null
-
-          echo "${version} を付け、v1 を ${current} から ${SHA} に進めた" | tee -a "${GITHUB_STEP_SUMMARY}"
+          echo "${SHA} に ${version} を付けた" | tee -a "${GITHUB_STEP_SUMMARY}"
