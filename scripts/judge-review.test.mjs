@@ -5,6 +5,7 @@ import { describe, it } from "node:test";
 import {
   findMajorBumps,
   formatFailure,
+  ghApi,
   formatResult,
   mergeResults,
   RulesUnusableError,
@@ -632,6 +633,58 @@ describe("run", () => {
     assert.doesNotMatch(text, /当たらない担当|書いていない担当/);
   });
 
+  it("変わったファイルの一覧が途中で大きすぎて読めなくても、読めた分で当て、OK は要る、担当はすべて回すにする", () => {
+    const files = Array.from({ length: 150 }, (_, i) => ({
+      filename: i === 0 ? "supabase/migrations/1.sql" : `docs/${i}.md`,
+    }));
+    const { api: inner } = fakeApi({ pr: basePr(150), rulesText, files });
+    const api = (path, options = {}) => {
+      if (path.includes("/files?") && path.includes("page=2")) {
+        throw new TooLargeError("答えが大きい");
+      }
+      return inner(path, options);
+    };
+    const text = run("o/r", "7", { api });
+    assert.match(
+      text,
+      /- 変わったファイルを読みきれなかった: 一覧を読む途中で失敗した（"答えが大きい"）。150 件のうち 100 件で当て、残りは当たるとした/,
+    );
+    assert.match(
+      text,
+      /- 2\. データベースの形: "supabase\/migrations\/1\.sql"/,
+    );
+    assert.match(
+      text,
+      /- 回す担当: 汎用（いつも）、セキュリティ（変わったファイルを読みきれなかった）/,
+    );
+    assert.doesNotMatch(text, /当たらない担当|書いていない担当/);
+  });
+
+  it("変わったファイルの一覧が最初から GitHub の失敗で読めなくても、判定を外さず OK は要るにする", () => {
+    const { api: inner } = fakeApi({ pr: basePr(5), rulesText, files: [] });
+    const api = (path, options = {}) => {
+      if (path.includes("/files?")) {
+        throw new JudgeError("HTTP 502");
+      }
+      return inner(path, options);
+    };
+    const text = run("o/r", "7", { api });
+    assert.match(text, /- SilMo さんの OK: 要る/);
+    assert.match(
+      text,
+      /- 変わったファイルを読みきれなかった: 一覧を読む途中で失敗した（"HTTP 502"）。5 件のうち 0 件で当て、残りは当たるとした/,
+    );
+  });
+
+  it("変わったファイルの一覧の答えが並びでなくても、判定を外さない", () => {
+    const { api: inner } = fakeApi({ pr: basePr(1), rulesText, files: [] });
+    const api = (path, options = {}) =>
+      path.includes("/files?") ? '{"message":"x"}' : inner(path, options);
+    const text = run("o/r", "7", { api });
+    assert.match(text, /- SilMo さんの OK: 要る/);
+    assert.match(text, /並びになっていない/);
+  });
+
   it("既定のブランチでない base の一覧が大きすぎても、既定のブランチの一覧で判定する", () => {
     const { api: inner } = fakeApi({
       pr: basePr(1, "loose"),
@@ -825,5 +878,64 @@ describe("まとめ役との約束の文言", () => {
     const action = read("prompt/action.yml");
     assert.ok(action.includes(`"${WORDS.heading}"`));
     assert.ok(action.includes(`"${WORDS.failed}: `));
+  });
+});
+
+describe("ghApi", () => {
+  const fail = (props) => () => {
+    throw Object.assign(new Error("失敗"), props);
+  };
+
+  it("答えが maxBytes を超えて ENOBUFS になったら TooLargeError を投げる", () => {
+    assert.throws(
+      () => ghApi("repos/o/r", { exec: fail({ code: "ENOBUFS" }) }),
+      (error) => error instanceof TooLargeError,
+    );
+  });
+
+  it("stderr に HTTP 404 があれば null を返す", () => {
+    assert.equal(
+      ghApi("repos/o/r", {
+        exec: fail({ status: 1, stderr: "gh: Not Found (HTTP 404)\n" }),
+      }),
+      null,
+    );
+  });
+
+  it("ほかの失敗は TooLargeError でない JudgeError にする", () => {
+    assert.throws(
+      () =>
+        ghApi("repos/o/r", {
+          exec: fail({ status: 1, stderr: "gh: Server Error (HTTP 502)\n" }),
+        }),
+      (error) =>
+        error instanceof JudgeError &&
+        !(error instanceof TooLargeError) &&
+        /HTTP 502/.test(error.message),
+    );
+  });
+
+  it("maxBuffer に maxBytes を渡し、raw のときは生の答えを頼む", () => {
+    const seen = [];
+    const exec = (command, args, options) => {
+      seen.push({ command, args, maxBuffer: options.maxBuffer });
+      return "本文";
+    };
+    assert.equal(
+      ghApi("repos/o/r/contents/x", { raw: true, maxBytes: 65536, exec }),
+      "本文",
+    );
+    assert.deepEqual(seen, [
+      {
+        command: "gh",
+        args: [
+          "api",
+          "repos/o/r/contents/x",
+          "-H",
+          "Accept: application/vnd.github.raw",
+        ],
+        maxBuffer: 65536,
+      },
+    ]);
   });
 });

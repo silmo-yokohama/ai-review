@@ -456,9 +456,15 @@ export function mergeResults(a, b) {
 /**
  * 変わったファイルを読みきれなかったときの結果にする。OK は要るとし、担当はすべて回す
  * （読めなかった分に何があるか確かめられないため。版の指定を読みきれないときと同じ倒し方）
+ * @param {object} result 読めた分で当てた結果
+ * @param {number} total PR が言う変わったファイルの数
+ * @param {number} read 読めた数
+ * @param {string} [cause] 途中で読めなくなった理由（件数の上限で止まったときはなし）
  */
-export function markIncomplete(result, total, read) {
-  const reason = `${total} 件のうち ${read} 件しか読めなかったので、当たるとした`;
+export function markIncomplete(result, total, read, cause) {
+  const reason = cause
+    ? `一覧を読む途中で失敗した（${quoteData(cause)}）。${total} 件のうち ${read} 件で当て、残りは当たるとした`
+    : `${total} 件のうち ${read} 件しか読めなかったので、当たるとした`;
   const ran = new Map(result.reviewers.run.map((item) => [item.role, item]));
   return {
     ...result,
@@ -584,14 +590,22 @@ function sameKeys(a, b) {
   return a.size === b.size && [...a.keys()].every((key) => b.has(key));
 }
 
-/** gh api を呼ぶ。見つからない（404）ときは null を返す */
-export function ghApi(path, { raw = false, maxBytes = 64 * 1024 * 1024 } = {}) {
+/**
+ * gh api を呼ぶ。見つからない（404）ときは null を返す
+ * @param {string} path
+ * @param {{raw?: boolean, maxBytes?: number, exec?: typeof execFileSync}} [options]
+ *   答えが maxBytes を超えたら TooLargeError、ほかの失敗は JudgeError を投げる。exec はテストで差し替える口
+ */
+export function ghApi(
+  path,
+  { raw = false, maxBytes = 64 * 1024 * 1024, exec = execFileSync } = {},
+) {
   const args = ["api", path];
   if (raw) {
     args.push("-H", "Accept: application/vnd.github.raw");
   }
   try {
-    return execFileSync("gh", args, {
+    return exec("gh", args, {
       encoding: "utf8",
       maxBuffer: maxBytes,
       stdio: ["ignore", "pipe", "pipe"],
@@ -621,16 +635,39 @@ function ghJson(api, path) {
 }
 
 function fetchPages(api, path, maxPages) {
+  const { items, error } = fetchPagesUntilFailure(api, path, maxPages);
+  if (error) {
+    throw error;
+  }
+  return items;
+}
+
+/**
+ * ページを順に読み、失敗したらそこで止める。読めた分と、止まった理由を返す
+ * （答えが大きすぎる、GitHub の失敗、形が違う答え。どれでも、それまでに読めた分は残す）
+ */
+function fetchPagesUntilFailure(api, path, maxPages) {
   const items = [];
   for (let page = 1; page <= maxPages; page += 1) {
     const separator = path.includes("?") ? "&" : "?";
-    const batch = ghJson(api, `${path}${separator}per_page=100&page=${page}`);
+    let batch;
+    try {
+      batch = ghJson(api, `${path}${separator}per_page=100&page=${page}`);
+      if (!Array.isArray(batch)) {
+        throw new JudgeError(`gh api ${path} の答えが並びになっていない`);
+      }
+    } catch (error) {
+      if (error instanceof JudgeError || error instanceof SyntaxError) {
+        return { items, error };
+      }
+      throw error;
+    }
     items.push(...batch);
     if (batch.length < 100) {
       break;
     }
   }
-  return items;
+  return { items, error: null };
 }
 
 /** 一覧を 1 つ読んで確かめる。ないときと形が違うときはエラーにする */
@@ -668,7 +705,7 @@ function readRules(api, base, ref, label) {
  * 対象の PR を GitHub から読んで判定し、まとめ役に渡す文章を返す。
  * @param {string} repository
  * @param {string} prNumber
- * @param {{api?: (path: string, options?: {raw?: boolean}) => string | null}} [deps] テストで gh の呼び出しを差し替える口
+ * @param {{api?: (path: string, options?: {raw?: boolean, maxBytes?: number}) => string | null}} [deps] テストで gh の呼び出しを差し替える口（maxBytes を超えたら TooLargeError を投げる）
  */
 export function run(repository, prNumber, { api = ghApi } = {}) {
   if (!/^[\w.-]+\/[\w.-]+$/.test(repository) || !/^\d+$/.test(prNumber)) {
@@ -714,7 +751,9 @@ export function run(repository, prNumber, { api = ghApi } = {}) {
     }
   }
 
-  const files = fetchPages(
+  // 変わったファイルの一覧は、途中で読めなくなっても止めない。読めた分で当て、残りは当たる側に倒す。
+  // PR の作者が答えを大きくしたり重くしたりして、機械の判定ごと外せないようにするため
+  const { items: files, error: filesError } = fetchPagesUntilFailure(
     api,
     `${base}/pulls/${prNumber}/files`,
     MAX_FILE_PAGES,
@@ -731,9 +770,14 @@ export function run(repository, prNumber, { api = ghApi } = {}) {
     .reduce(mergeResults);
   // GitHub が返すのは 3,000 件まで。読みきれないときも止めず、読めた分で当て、残りは確かめられないので当たる側に倒す
   const result =
-    files.length === pr.changed_files
+    !filesError && files.length === pr.changed_files
       ? merged
-      : markIncomplete(merged, pr.changed_files, files.length);
+      : markIncomplete(
+          merged,
+          pr.changed_files,
+          files.length,
+          filesError?.message,
+        );
   return formatResult(
     result,
     used.map(({ label }) => label),
