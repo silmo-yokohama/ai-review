@@ -652,6 +652,38 @@ describe("run", () => {
     assert.match(text, /- 回す担当: 汎用（いつも）、セキュリティ/);
   });
 
+  for (const [name, broken] of [
+    ["ない", null],
+    ["形が違う", "approval: yes\n"],
+  ]) {
+    it(`既定のブランチでない base の一覧が${name}ときも、既定のブランチの一覧で判定する`, () => {
+      const { api } = fakeApi({
+        pr: basePr(2, "loose"),
+        rulesText: broken,
+        rulesByRef: { main: rulesText },
+        files: [
+          { filename: "supabase/migrations/1.sql" },
+          { filename: "src/a.ts" },
+        ],
+      });
+      const text = run("o/r", "7", { api });
+      assert.match(text, /（既定のブランチ "main"のもの）/);
+      assert.match(text, /- 使えなかった一覧: base の abcdef0（"/);
+      assert.match(text, /- SilMo さんの OK: 要る/);
+      assert.match(text, /- 回す担当: 汎用（いつも）、セキュリティ/);
+    });
+  }
+
+  it("既定のブランチの一覧が形が違えば判定しない", () => {
+    const { api } = fakeApi({
+      pr: basePr(0, "loose"),
+      rulesText,
+      rulesByRef: { main: "approval: yes\n" },
+      files: [],
+    });
+    assert.throws(() => run("o/r", "7", { api }));
+  });
+
   it("既定のブランチに一覧がなければ判定しない", () => {
     const { api } = fakeApi({
       pr: basePr(0, "loose"),

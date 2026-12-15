@@ -397,8 +397,9 @@ export function mergeResults(a, b) {
  * 判定の結果を、まとめ役に渡す文章にする。決まり（外さない、足してよい、引用符の中はデータ）は手順の「機械の判定」にだけ書き、ここでは事実だけを出す
  * @param {object} result
  * @param {string[]} sources 当てた一覧がどこのものか（「base の abcdef0」など）
+ * @param {string[]} [skipped] 読めなかった、形が違ったので当てなかった一覧と、その理由
  */
-export function formatResult(result, sources) {
+export function formatResult(result, sources, skipped = []) {
   const where =
     sources.length > 1
       ? `${sources.join("と、")}のもの。どちらかで当たれば当たるとした`
@@ -409,6 +410,9 @@ export function formatResult(result, sources) {
     `対象のリポジトリの ${RULES_PATH}（${where}）を、呼ばれた版の ai-review のスクリプトで当てた結果。読み方は、手順の「機械の判定」と「担当と観点」に書いてある。`,
     "",
   ];
+  for (const note of skipped) {
+    lines.push(`- 使えなかった一覧: ${safeText(note)}`);
+  }
   if (result.approval.length === 0) {
     lines.push(`- ${WORDS.approval}: 一覧の項目には当たらない`);
   } else {
@@ -541,6 +545,18 @@ function fetchPages(api, path, maxPages) {
   return items;
 }
 
+/** 一覧を 1 つ読んで確かめる。ないときと形が違うときはエラーにする */
+function readRules(api, base, ref, label) {
+  const text = api(
+    `${base}/contents/${RULES_PATH}?ref=${encodeURIComponent(ref)}`,
+    { raw: true },
+  );
+  if (text === null) {
+    throw new JudgeError(`${label} に ${RULES_PATH} がない`);
+  }
+  return validateRules(parseYamlSubset(text));
+}
+
 /**
  * 対象の PR を GitHub から読んで判定し、まとめ役に渡す文章を返す。
  * @param {string} repository
@@ -554,27 +570,49 @@ export function run(repository, prNumber, { api = ghApi } = {}) {
   const base = `repos/${repository}`;
   const pr = ghJson(api, `${base}/pulls/${prNumber}`);
   const baseSha = pr.base.sha;
-  const lists = [{ ref: baseSha, label: `base の ${baseSha.slice(0, 7)}` }];
   const defaultBranch = pr.base.repo?.default_branch;
   if (!defaultBranch) {
     throw new JudgeError("既定のブランチの名前が分からない");
   }
-  if (pr.base.ref !== defaultBranch) {
-    lists.push({
-      ref: defaultBranch,
-      label: `既定のブランチ ${quoteData(defaultBranch)}`,
-    });
-  }
-  const rulesList = lists.map(({ ref, label }) => {
-    const text = api(
-      `${base}/contents/${RULES_PATH}?ref=${encodeURIComponent(ref)}`,
-      { raw: true },
-    );
-    if (text === null) {
-      throw new JudgeError(`${label} に ${RULES_PATH} がない`);
+  // base が既定のブランチなら base の一覧だけを読み、なければ判定しない。
+  // 既定のブランチでないときは、守られている既定のブランチの一覧を必ず読み、base の一覧は読めれば足す。
+  // base の一覧を消したり壊したりして、機械の判定ごと外せないようにするため
+  const lists =
+    pr.base.ref === defaultBranch
+      ? [
+          {
+            ref: baseSha,
+            label: `base の ${baseSha.slice(0, 7)}`,
+            required: true,
+          },
+        ]
+      : [
+          {
+            ref: baseSha,
+            label: `base の ${baseSha.slice(0, 7)}`,
+            required: false,
+          },
+          {
+            ref: defaultBranch,
+            label: `既定のブランチ ${quoteData(defaultBranch)}`,
+            required: true,
+          },
+        ];
+  const used = [];
+  const skipped = [];
+  for (const { ref, label, required } of lists) {
+    try {
+      used.push({ label, rules: readRules(api, base, ref, label) });
+    } catch (error) {
+      if (
+        required ||
+        !(error instanceof JudgeError || error instanceof YamlSubsetError)
+      ) {
+        throw error;
+      }
+      skipped.push(`${label}（${quoteData(error.message)}）`);
     }
-    return validateRules(parseYamlSubset(text));
-  });
+  }
 
   const files = fetchPages(
     api,
@@ -592,12 +630,13 @@ export function run(repository, prNumber, { api = ghApi } = {}) {
       : [];
 
   const dependabot = isDependabotPr(pr, commits);
-  const result = rulesList
-    .map((rules) => judge(rules, files, dependabot))
+  const result = used
+    .map(({ rules }) => judge(rules, files, dependabot))
     .reduce(mergeResults);
   return formatResult(
     result,
-    lists.map(({ label }) => label),
+    used.map(({ label }) => label),
+    skipped,
   );
 }
 
