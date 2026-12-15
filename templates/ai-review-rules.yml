@@ -21,7 +21,8 @@ approval:
     except-dependabot: true
 reviewers:
   # 汎用はいつも回すので書かない。書いた担当は、どれかのパターンに当たるファイルが変わったら回す。
-  # [] は一覧では回さない（まとめ役が要ると見れば足す）。書かない担当は、共通の手順の表の「回すとき」で決める
+  # [] は回さない（共通の手順の表の「回すとき」でも回さず、まとめ役が差分を見て要ると判断したときだけ足す）。
+  # 書かない担当は、共通の手順の表の「回すとき」で決める
   security: [src/, .github/, package.json, package-lock.json]
   performance: [src/]
   test: ["src/**/*.ts"]

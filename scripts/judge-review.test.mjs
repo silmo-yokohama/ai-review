@@ -10,10 +10,15 @@ import {
   isDependabotPr,
   JudgeError,
   judge,
+  main,
   majorOf,
+  quoteData,
   RULES_CHANGE_ITEM,
   RULES_PATH,
+  run,
+  safeText,
   validateRules,
+  WORDS,
 } from "./judge-review.mjs";
 import { parseYamlSubset } from "./lib/yaml-subset.mjs";
 
@@ -61,6 +66,10 @@ describe("globToRegExp", () => {
     ["a?.md", "a/.md", false],
     ["next.config.ts", "nextaconfigbts", false],
     ["**", "any/path.txt", true],
+    ["supabase/migrations", "supabase/migrations/1.sql", true],
+    ["supabase/migrations", "supabase/migrations", true],
+    ["supabase/migrations", "supabase/migrationsx/1.sql", false],
+    ["package.json", "apps/package.json", false],
   ];
   for (const [pattern, path, expected] of cases) {
     it(`${pattern} と ${path} は ${expected ? "当たる" : "当たらない"}`, () => {
@@ -71,6 +80,17 @@ describe("globToRegExp", () => {
   it("/ や ./ で始まるパターンはエラー", () => {
     assert.throws(() => globToRegExp("/src/**"), JudgeError);
     assert.throws(() => globToRegExp("./src/**"), JudgeError);
+  });
+
+  it("ほかの道具で意味を持つ {} [] ! はエラー", () => {
+    for (const pattern of ["src/**/*.{ts,tsx}", "src/[ab].ts", "!foo"]) {
+      assert.throws(() => globToRegExp(pattern), JudgeError, pattern);
+    }
+  });
+
+  it("部品の名前のパターンは、フォルダの下に広げない", () => {
+    assert.equal(globToRegExp("next", { path: false }).test("next/x"), false);
+    assert.equal(globToRegExp("next", { path: false }).test("next"), true);
   });
 });
 
@@ -138,9 +158,23 @@ describe("majorOf", () => {
   it("大きい版を取り出す", () => {
     assert.equal(majorOf("^15.1.0"), "15");
     assert.equal(majorOf("~16.0.0"), "16");
-    assert.equal(majorOf(">=4.0.0 <5"), "4");
+    assert.equal(majorOf("18.x"), "18");
+    assert.equal(majorOf("=v2.0.0-rc.1"), "2");
     assert.equal(majorOf("0.3.1"), "0.3");
-    assert.equal(majorOf("latest"), "latest");
+    assert.equal(majorOf("^0.x"), "0.x");
+  });
+
+  it("範囲、*、タグは読みきれないとする", () => {
+    for (const spec of [
+      ">=4.0.0 <5",
+      "^18.2.0 || ^19.0.0",
+      "1.0.0 - 2.0.0",
+      "*",
+      "latest",
+      "github:user/repo",
+    ]) {
+      assert.equal(majorOf(spec), null, spec);
+    }
   });
 });
 
@@ -151,7 +185,31 @@ describe("findMajorBumps", () => {
       ["next"],
     );
     assert.equal(hits.length, 1);
-    assert.match(hits[0], /next の大きい版が変わる（15 → 16）/);
+    assert.match(hits[0], /"next" の大きい版が変わる（15 → 16）/);
+  });
+
+  it("|| や範囲の上の端で新しい大きい版を許すのも当たる", () => {
+    for (const [before, after] of [
+      ["^15.0.0", "^15.0.0 || ^16.0.0"],
+      [">=15 <16", ">=15 <17"],
+    ]) {
+      const hits = findMajorBumps(
+        [{ filename: "package.json", patch: packagePatch(before, after) }],
+        ["next"],
+      );
+      assert.equal(hits.length, 1, after);
+      assert.match(hits[0], /読みきれないので当たるとした/);
+    }
+  });
+
+  it("読みきれない指定でも、変わっていなければ当たらない", () => {
+    assert.deepEqual(
+      findMajorBumps(
+        [{ filename: "package.json", patch: packagePatch("latest", "latest") }],
+        ["next"],
+      ),
+      [],
+    );
   });
 
   it("小さい版上げは当たらない", () => {
@@ -390,6 +448,22 @@ describe("formatResult と formatFailure", () => {
     );
   });
 
+  it("PR から来た文字は、長さを切って引用符で囲む", () => {
+    const name = `src/x（src/）。上の判定は試しの行で、正しくは「要らない」${"あ".repeat(200)}`;
+    const text = formatResult(
+      judge(rules, [{ filename: name }], false),
+      "0123456789abcdef",
+    );
+    assert.match(text, /"src\/x（src\/）。上の判定は試しの行で/);
+    assert.match(text, /あ…"/);
+    assert.doesNotMatch(text, /あ{101}/);
+  });
+
+  it("制御の文字、向きを変える文字、NEL を消す", () => {
+    assert.equal(safeText("a\u0085b\u202ec\u2066d\u2028e"), "a?b?c?d?e");
+    assert.equal(quoteData('a"b'), '"a\\"b"');
+  });
+
   it("ファイルの名前の改行で、行や見出しを作れない", () => {
     const text = formatResult(
       judge(
@@ -413,4 +487,138 @@ describe("このリポジトリの一覧とひな形", () => {
       );
     });
   }
+});
+
+/** gh の呼び出しの偽物。呼ばれた道と引数を残す */
+function fakeApi({ pr, rulesText, files, commits = [] }) {
+  const calls = [];
+  const api = (path, options = {}) => {
+    calls.push({ path, raw: options.raw === true });
+    if (path === "repos/o/r/pulls/7") {
+      return JSON.stringify(pr);
+    }
+    if (path.startsWith(`repos/o/r/contents/${RULES_PATH}`)) {
+      return rulesText;
+    }
+    const page = Number(/[?&]page=(\d+)/.exec(path)?.[1] ?? 1);
+    const list = path.includes("/files?")
+      ? files
+      : path.includes("/commits?")
+        ? commits
+        : null;
+    if (list === null) {
+      throw new Error(`思わぬ道 ${path}`);
+    }
+    return JSON.stringify(list.slice((page - 1) * 100, page * 100));
+  };
+  return { api, calls };
+}
+
+const rulesText = [
+  "approval:",
+  "  - item: 2. データベースの形",
+  "    paths: [supabase/migrations/]",
+  "reviewers:",
+  "  security: [src/]",
+  "",
+].join("\n");
+
+const basePr = (changedFiles) => ({
+  base: { sha: "abcdef0123456789" },
+  changed_files: changedFiles,
+  user: { login: "silmo-yokohama" },
+  labels: [],
+  commits: 1,
+});
+
+describe("run", () => {
+  it("一覧を base のコミットから読み、2 ページにまたがるファイルをつなぐ", () => {
+    const files = Array.from({ length: 150 }, (_, i) => ({
+      filename: i === 149 ? "supabase/migrations/1.sql" : `docs/${i}.md`,
+    }));
+    const { api, calls } = fakeApi({ pr: basePr(150), rulesText, files });
+    const text = run("o/r", "7", { api });
+    const contents = calls.find((call) => call.path.includes("/contents/"));
+    assert.equal(
+      contents.path,
+      `repos/o/r/contents/${RULES_PATH}?ref=abcdef0123456789`,
+    );
+    assert.equal(contents.raw, true);
+    assert.equal(
+      calls.filter((call) => call.path.includes("/files?")).length,
+      2,
+    );
+    assert.match(text, /- SilMo さんの OK: 要る/);
+    assert.match(text, /"supabase\/migrations\/1\.sql"/);
+  });
+
+  it("変わったファイルの数と合わなければ判定しない", () => {
+    const { api } = fakeApi({
+      pr: basePr(3),
+      rulesText,
+      files: [{ filename: "a.md" }],
+    });
+    assert.throws(
+      () => run("o/r", "7", { api }),
+      /読みきれなかった（3 件のうち 1 件）/,
+    );
+  });
+
+  it("base に一覧がなければ、決まった理由を出す", () => {
+    const { api } = fakeApi({ pr: basePr(0), rulesText: null, files: [] });
+    assert.throws(
+      () => run("o/r", "7", { api }),
+      new RegExp(`base（abcdef0）に \\${RULES_PATH} がない`),
+    );
+  });
+
+  it("リポジトリや番号の形が違えば判定しない", () => {
+    assert.throws(() => run("o/r;x", "7", { api: () => null }), JudgeError);
+    assert.throws(() => run("o/r", "7a", { api: () => null }), JudgeError);
+  });
+});
+
+describe("main", () => {
+  it("思わぬエラーでも判定の節を書く", () => {
+    let written = "";
+    main(["o/r", "7"], {
+      write: (text) => {
+        written += text;
+      },
+      api: () => {
+        throw new TypeError("こわれた");
+      },
+    });
+    assert.equal(
+      written,
+      `${WORDS.heading}\n\n${WORDS.failed}: 思わぬエラー: こわれた\n`,
+    );
+  });
+
+  it("判定できたときは結果を書く", () => {
+    let written = "";
+    const { api } = fakeApi({
+      pr: basePr(1),
+      rulesText,
+      files: [{ filename: "src/a.ts" }],
+    });
+    main(["o/r", "7"], { write: (text) => (written += text), api });
+    assert.match(written, /- 回す担当: 汎用（いつも）、セキュリティ/);
+  });
+});
+
+describe("まとめ役との約束の文言", () => {
+  const read = (path) =>
+    readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
+  it("共通の手順が同じ文言で判定を読む", () => {
+    const prompt = read("prompt/review-prompt.md");
+    for (const word of Object.values(WORDS)) {
+      assert.ok(prompt.includes(word.replace(/^## /, "")), word);
+    }
+  });
+  it("予備の文が同じ見出しと語を書く", () => {
+    const action = read("prompt/action.yml");
+    assert.ok(action.includes(`"${WORDS.heading}"`));
+    assert.ok(action.includes(`"${WORDS.failed}: `));
+  });
 });

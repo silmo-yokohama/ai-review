@@ -3,7 +3,8 @@
 // ワークフローの実行環境に外の部品を入れず、道具の版の違い（yq は作りが 2 種類ある）にも左右されないように、自分で読む。
 // 読めるのは、空白での字下げのブロックの対応と並び、一行の [a, "b"] の並び、引用符あり・なしの文字列、true と false だけ。
 // それ以外の書き方（別名、複数行の文字列、{} の対応など）は、読み違えないよう、どれもエラーにする。
-// ここで読める書き方は、どれも YAML としても同じ意味に読める。
+// ここで読める書き方は、どれも YAML（1.1 と 1.2）としても同じ意味に読める。YAML で文字列にならない値に見えるもの
+// （数、日付、yes や on など）は、引用符で囲まないとエラーにして、ほかの道具と型が食い違わないようにする。
 
 export class YamlSubsetError extends Error {}
 
@@ -21,6 +22,23 @@ const NON_STRING_WORDS = new Set([
   "False",
   "FALSE",
 ]);
+
+// YAML 1.1 で真偽値になる語。大文字と小文字を区別せずに見る（true と false は真偽値として読む）
+const BOOLEAN_LIKE_WORDS = new Set(["y", "n", "yes", "no", "on", "off"]);
+// YAML 1.1 か 1.2 で数（2 進、8 進、16 進、60 進、小数、.inf、.nan）か日付になる書き方。
+// 「2. データベースの形」のように、数で始まっても数にならない文字列は通す
+const NUMBER_LIKE = new RegExp(
+  `^(?:${[
+    "[-+]?0b[01_]+",
+    "[-+]?0o[0-7_]+",
+    "[-+]?0x[0-9a-f_]+",
+    "[-+]?[0-9][0-9_]*(?::[0-5]?[0-9])*(?:\\.[0-9_.]*)?(?:e[-+]?[0-9]+)?",
+    "[-+]?\\.[0-9][0-9_.]*(?:e[-+]?[0-9]+)?",
+    "[-+]?\\.(?:inf|nan)",
+    "[0-9]{4}-[0-9]{1,2}-[0-9]{1,2}(?:[t ].*)?",
+  ].join("|")})$`,
+  "i",
+);
 
 /**
  * YAML の一部を読み、ふつうの値（オブジェクト、配列、文字列、真偽値、null）にする。
@@ -209,6 +227,12 @@ function parseInlineValue(text, number) {
       if (item === "" || item.startsWith("[")) {
         throw new YamlSubsetError(`${number} 行目: [ の並びの中身が読めない`);
       }
+      // [ ] の中の引用符なしの値に括弧があると、YAML では誤りか別の意味になる
+      if (!/^["']/.test(item) && /[[\]{}]/.test(item)) {
+        throw new YamlSubsetError(
+          `${number} 行目: [ の並びの中の ${item} は引用符で囲む`,
+        );
+      }
       return parseScalar(item, number);
     });
   }
@@ -269,6 +293,15 @@ function parseScalar(text, number) {
   if (NON_STRING_WORDS.has(text)) {
     throw new YamlSubsetError(
       `${number} 行目: ${text} は使えない。文字列なら引用符で囲む`,
+    );
+  }
+  if (
+    BOOLEAN_LIKE_WORDS.has(text.toLowerCase()) ||
+    /^(?:true|false)$/i.test(text) ||
+    NUMBER_LIKE.test(text)
+  ) {
+    throw new YamlSubsetError(
+      `${number} 行目: ${text} は YAML では文字列にならないことがある。文字列なら引用符で囲む`,
     );
   }
   if (SPECIAL_START.test(text) || text.includes(": ") || text.endsWith(":")) {

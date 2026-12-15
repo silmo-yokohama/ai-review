@@ -79,7 +79,27 @@ describe("parseYamlSubset", () => {
     ["使えないエスケープ", 'a: "x\\n"\n'],
     ["引用符の後ろの文字", 'a: "x" y\n'],
     ["名前の形でない行", "a b\n"],
+    ["引用符のない数", "a: 2024\n"],
+    ["引用符のない 16 進の数", "a: [0x1F]\n"],
+    ["引用符のない小数と .inf", "a: [1.5, .inf]\n"],
+    ["引用符のない 60 進の数", "a: 1:20\n"],
+    ["引用符のない日付", "a: 2001-12-14\n"],
+    ["YAML 1.1 の真偽値の語", "a: [yes, Off]\n"],
+    ["大文字と小文字の混じった真偽値の語", "a: tRUE\n"],
+    ["[ ] の中の閉じ括弧", "a: [x]]\n"],
+    ["[ ] の中の { }", "a: [b{c}]\n"],
   ];
+  it("数で始まっても、数にならない文字列は読む", () => {
+    assert.deepEqual(parseYamlSubset("a: 2. データベースの形\nb: [12abc]\n"), {
+      a: "2. データベースの形",
+      b: ["12abc"],
+    });
+  });
+  it("引用符で囲めば、数や括弧も文字列で読む", () => {
+    assert.deepEqual(parseYamlSubset(`a: ["2024", "x]", 'yes']\n`), {
+      a: ["2024", "x]", "yes"],
+    });
+  });
   for (const [name, text] of errors) {
     it(`${name}はエラーにする`, () => {
       assert.throws(() => parseYamlSubset(text), YamlSubsetError);
