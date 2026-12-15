@@ -228,6 +228,7 @@ gh api -X POST repos/{owner}/{name}/pulls/{番号}/reviews --input review.json
 - ⚠️ 警告: n 件（うち「受け入れる警告」に理由があるもの n 件）
 - 🤔 提案: n 件
 - 反証で外したもの: n 件、レベルを変えたもの: n 件
+- SilMo さんの OK: 要る ／ 要らない（どちらか 1 つ。作業する AI の道具がこの行の頭の語を読む）
 
 ## 総評
 

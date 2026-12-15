@@ -1,5 +1,5 @@
 # 仕様: README.md#担当と-ok-の一覧
-# 判定のスクリプト（scripts/）のテストを、PR ごとに回す。外の部品は使わないので、取り込みの手順はない。
+# 判定のスクリプト（scripts/）と作業する AI の道具（tools/）のテストを、PR ごとに回す。外の部品は使わないので、取り込みの手順はない。
 name: Check
 
 on:
@@ -19,5 +19,5 @@ jobs:
           persist-credentials: false
       # Node は実行環境にあるものを使う。ワークフローが判定に使うのも同じもの。
       # node --test のパスの書き方は Node の版で違うので、ファイルは find で集めて渡す
-      - name: 判定のスクリプトのテスト
-        run: find scripts -name '*.test.mjs' -print0 | xargs -0 node --test
+      - name: 判定のスクリプトと道具のテスト
+        run: find scripts tools -name '*.test.mjs' -print0 | xargs -0 node --test

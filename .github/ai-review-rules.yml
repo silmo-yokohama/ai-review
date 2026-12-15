@@ -6,7 +6,7 @@ approval:
   - item: ai-review を変える PR
     paths: ["**"]
 reviewers:
-  security: [.github/, prompt/, scripts/, templates/, rules/]
+  security: [.github/, prompt/, scripts/, tools/, templates/, rules/]
   performance: []
-  test: [scripts/]
-  refactoring: [.github/, prompt/action.yml, scripts/]
+  test: [scripts/, tools/]
+  refactoring: [.github/, prompt/action.yml, scripts/, tools/]

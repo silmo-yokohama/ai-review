@@ -16,21 +16,22 @@ gh api "repos/silmo-yokohama/ai-review/contents/rules/README.md?ref=v1" -H "Acce
 
 ## 作業の前に読むもの
 
-| 知りたいこと                                      | 正本                                                                                                        |
-| ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| 役割と決定権                                      | [共通: roles.md](https://github.com/silmo-yokohama/ai-review/blob/v1/rules/roles.md)                        |
-| SilMo さんの OK が要る範囲と頼み方                | [共通: approval.md](https://github.com/silmo-yokohama/ai-review/blob/v1/rules/approval.md)                  |
-| PR、コミット、マージの流れ                        | [共通: workflow.md](https://github.com/silmo-yokohama/ai-review/blob/v1/rules/workflow.md)                  |
-| 文書と決定記録の決まり                            | [共通: docs.md](https://github.com/silmo-yokohama/ai-review/blob/v1/rules/docs.md)                          |
-| 安全とお金                                        | [共通: safety.md](https://github.com/silmo-yokohama/ai-review/blob/v1/rules/safety.md)                      |
-| 品質の共通の決まり                                | [共通: quality.md](https://github.com/silmo-yokohama/ai-review/blob/v1/rules/quality.md)                    |
-| AI レビューの指摘を受けたとき                     | [共通: handling-findings.md](https://github.com/silmo-yokohama/ai-review/blob/v1/docs/handling-findings.md) |
-| 何を作っているか、全体の構成                      | [docs/specs/overview.md](docs/specs/overview.md)                                                            |
-| このリポジトリの進め方（入口、OK の当てはめなど） | [docs/development/workflow.md](docs/development/workflow.md)                                                |
-| このリポジトリの品質の決まり（検査、書き方）      | [docs/development/quality.md](docs/development/quality.md)                                                  |
-| このリポジトリだけのレビューの観点                | [.github/ai-review.md](.github/ai-review.md)                                                                |
-| OK が要るファイルと部品、回す担当                 | [.github/ai-review-rules.yml](.github/ai-review-rules.yml)                                                  |
-| なぜそう決めたか                                  | [docs/decisions/](docs/decisions/README.md)                                                                 |
+| 知りたいこと                                      | 正本                                                                                                         |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| 役割と決定権                                      | [共通: roles.md](https://github.com/silmo-yokohama/ai-review/blob/v1/rules/roles.md)                         |
+| SilMo さんの OK が要る範囲と頼み方                | [共通: approval.md](https://github.com/silmo-yokohama/ai-review/blob/v1/rules/approval.md)                   |
+| PR、コミット、マージの流れ                        | [共通: workflow.md](https://github.com/silmo-yokohama/ai-review/blob/v1/rules/workflow.md)                   |
+| 文書と決定記録の決まり                            | [共通: docs.md](https://github.com/silmo-yokohama/ai-review/blob/v1/rules/docs.md)                           |
+| 安全とお金                                        | [共通: safety.md](https://github.com/silmo-yokohama/ai-review/blob/v1/rules/safety.md)                       |
+| 品質の共通の決まり                                | [共通: quality.md](https://github.com/silmo-yokohama/ai-review/blob/v1/rules/quality.md)                     |
+| AI レビューの指摘を受けたとき                     | [共通: handling-findings.md](https://github.com/silmo-yokohama/ai-review/blob/v1/docs/handling-findings.md)  |
+| PR を出す、指摘に返信する、マージする道具         | [共通: 作業する AI の道具](https://github.com/silmo-yokohama/ai-review/blob/v1/README.md#作業する-ai-の道具) |
+| 何を作っているか、全体の構成                      | [docs/specs/overview.md](docs/specs/overview.md)                                                             |
+| このリポジトリの進め方（入口、OK の当てはめなど） | [docs/development/workflow.md](docs/development/workflow.md)                                                 |
+| このリポジトリの品質の決まり（検査、書き方）      | [docs/development/quality.md](docs/development/quality.md)                                                   |
+| このリポジトリだけのレビューの観点                | [.github/ai-review.md](.github/ai-review.md)                                                                 |
+| OK が要るファイルと部品、回す担当                 | [.github/ai-review-rules.yml](.github/ai-review-rules.yml)                                                   |
+| なぜそう決めたか                                  | [docs/decisions/](docs/decisions/README.md)                                                                  |
 
 文書の一覧は [docs/README.md](docs/README.md) にある。
 

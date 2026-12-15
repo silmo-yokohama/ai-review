@@ -9,20 +9,21 @@ infra（silmo-yokohama/infra）は性質が違うので、どちらも使わず�
 
 ## 作り
 
-| 部分                             | 置き場所                                                       | 中身                                                                                         |
-| -------------------------------- | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| 共通の手順                       | [prompt/review-prompt.md](prompt/review-prompt.md)             | 指摘のレベル、マージ可かどうか、担当と観点、手順、出力の形                                   |
-| 手順を渡す action                | [prompt/action.yml](prompt/action.yml)                         | 共通の手順に、対象のリポジトリ、PR の番号、機械の判定、OK が要る範囲を添えて出す             |
-| 判定のスクリプト                 | [scripts/judge-review.mjs](scripts/judge-review.mjs)           | 担当と OK の一覧から、OK が要るかと回す担当を決める（[担当と OK の一覧](#担当と-ok-の一覧)） |
-| 動かす設定（再利用ワークフロー） | [.github/workflows/review.yml](.github/workflows/review.yml)   | レビューするかどうか、権限、AWS へのログイン、使ってよい道具                                 |
-| 版を配るワークフロー             | [.github/workflows/release.yml](.github/workflows/release.yml) | main へのマージで、版のタグを付け、`v1` を進める                                             |
-| 指摘を受けた AI の応え方         | [docs/handling-findings.md](docs/handling-findings.md)         | 妥当かどうかの確かめ方、返信の形、手で流す再レビュー、提案の issue と棚卸し                  |
-| 開発の共通の決まり               | [rules/](rules/README.md)                                      | 役割、OK が要る範囲（まとめ役にも渡す）、流れ、文書、安全、品質                              |
-| 呼び出し口のひな形               | [templates/ai-review.yml](templates/ai-review.yml)             | 各リポジトリの `.github/workflows/ai-review.yml`                                             |
-| 担当と OK の一覧のひな形         | [templates/ai-review-rules.yml](templates/ai-review-rules.yml) | 各リポジトリの `.github/ai-review-rules.yml`                                                 |
-| リポジトリだけの部分のひな形     | [templates/ai-review.md](templates/ai-review.md)               | 各リポジトリの `.github/ai-review.md`                                                        |
-| 新しいプロジェクトのひな形       | [templates/project/](templates/project/README.md)              | AGENTS.md、文書の地図、リポジトリだけの決まりの型、PR のひな形                               |
-| 決定記録                         | [docs/decisions/](docs/decisions/README.md)                    | なぜこの形にしたか                                                                           |
+| 部分                             | 置き場所                                                       | 中身                                                                                                                                       |
+| -------------------------------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| 共通の手順                       | [prompt/review-prompt.md](prompt/review-prompt.md)             | 指摘のレベル、マージ可かどうか、担当と観点、手順、出力の形                                                                                 |
+| 手順を渡す action                | [prompt/action.yml](prompt/action.yml)                         | 共通の手順に、対象のリポジトリ、PR の番号、機械の判定、OK が要る範囲を添えて出す                                                           |
+| 判定のスクリプト                 | [scripts/judge-review.mjs](scripts/judge-review.mjs)           | 担当と OK の一覧から、OK が要るかと回す担当を決める（[担当と OK の一覧](#担当と-ok-の一覧)）                                               |
+| 動かす設定（再利用ワークフロー） | [.github/workflows/review.yml](.github/workflows/review.yml)   | レビューするかどうか、権限、AWS へのログイン、使ってよい道具                                                                               |
+| 版を配るワークフロー             | [.github/workflows/release.yml](.github/workflows/release.yml) | main へのマージで、版のタグを付け、`v1` を進める                                                                                           |
+| 指摘を受けた AI の応え方         | [docs/handling-findings.md](docs/handling-findings.md)         | 妥当かどうかの確かめ方、返信の形、手で流す再レビュー、提案の issue と棚卸し                                                                |
+| 作業する AI の道具               | [tools/](tools/)                                               | PR を出す、指摘に返信して畳む、提案を issue に回す、PR の状態を見る、条件を確かめてマージする（[作業する AI の道具](#作業する-ai-の道具)） |
+| 開発の共通の決まり               | [rules/](rules/README.md)                                      | 役割、OK が要る範囲（まとめ役にも渡す）、流れ、文書、安全、品質                                                                            |
+| 呼び出し口のひな形               | [templates/ai-review.yml](templates/ai-review.yml)             | 各リポジトリの `.github/workflows/ai-review.yml`                                                                                           |
+| 担当と OK の一覧のひな形         | [templates/ai-review-rules.yml](templates/ai-review-rules.yml) | 各リポジトリの `.github/ai-review-rules.yml`                                                                                               |
+| リポジトリだけの部分のひな形     | [templates/ai-review.md](templates/ai-review.md)               | 各リポジトリの `.github/ai-review.md`                                                                                                      |
+| 新しいプロジェクトのひな形       | [templates/project/](templates/project/README.md)              | AGENTS.md、文書の地図、リポジトリだけの決まりの型、PR のひな形                                                                             |
+| 決定記録                         | [docs/decisions/](docs/decisions/README.md)                    | なぜこの形にしたか                                                                                                                         |
 
 各リポジトリに置くのは、呼び出し口の `.github/workflows/ai-review.yml`、担当と OK の一覧の `.github/ai-review-rules.yml`、`.github/ai-review.md`（先に読む文書、リポジトリだけの観点、検査のコマンド）だけ。レビューの前提を書いた文書など、`.github/ai-review.md` が指す文書は、そのリポジトリに置く。
 
@@ -83,6 +84,35 @@ reviewers:
 2. 変更の進め方の文書にある、ファイルの場所や部品の版で決まる OK の当てはめを `approval` に、`.github/ai-review.md` の担当を回す条件を `reviewers` に移す。リポジトリで回さないと決めている担当は `[]` と書く
 3. 移したものは、文書から消して一覧を指すようにする。同じ PR で消してよい。一覧は base から読むので、この PR のレビューは base の文書で判断される
 4. この PR は一覧を変えるので、SilMo さんの OK が要る（[OK が要る変更](rules/approval.md#ok-が要る変更) の 6）。マージした次の PR から、判定が効く
+
+## 作業する AI の道具
+
+各リポジトリの作業する AI が、PR の流れでよく使う手順を、共通の決まりのとおりに 1 回で呼べるようにした道具。手順を毎回文書から組み立てると、書き違いと読み込みの手間が出るため（recipe-book の課題 #29）。Node の標準と `gh api` だけで動き、外の部品は使わない。
+
+道具は `v1` のものを取って、対象のリポジトリのフォルダで動かす。リポジトリは git の origin から読む（`--repo owner/name` でも渡せる）。
+
+```bash
+d="$(mktemp -d)" && gh api repos/silmo-yokohama/ai-review/tarball/v1 | tar -xz -C "$d" --strip-components=1
+node "$d/tools/pr-status.mjs" --pr 12
+```
+
+| 道具                    | すること                                                                                                                                                                                                         | 決まり                                                                                        |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `open-pr.mjs`           | 本文の「SilMo さんの OK」の書き出しが「要る」か「要らない」になっているかを確かめて、PR を出す。下書きで出し、`--label` のラベルを付けてから下書きを外す（`--draft` なら下書きのまま）                           | [PR の流れ](rules/workflow.md#pr-の流れ)                                                      |
+| `reply-findings.mjs`    | JSON のファイル（`[{"comment": 番号, "body": "返信"}]`）の返信を指摘のコメントに付け、スレッドを畳む。畳むのだけ失敗したら `--only-resolve` でやり直す                                                           | [指摘を受けたとき](docs/handling-findings.md) の 5 と 6                                       |
+| `proposal-to-issue.mjs` | 提案を 1 件、ラベル「AI レビューの提案」の issue にし、提案のコメントに返信して畳む。同じファイルの issue があれば止まって一覧を出すので、読んで、同じ趣旨なら `--append 番号`、違えば `--new` を付けて流し直す  | [提案を issue に回す](docs/handling-findings.md#提案を-issue-に回す)                          |
+| `pr-status.mjs`         | 最新の AI レビュー、自動の検査、畳んでいない指摘、SilMo さんの OK、マージの条件を出す（`--json` も）。何も書き込まない                                                                                           | [マージの条件](rules/workflow.md#マージの条件)                                                |
+| `merge-pr.mjs`          | マージの条件を確かめ、全部そろえば、確かめた先頭のコミットを指定して squash でマージする。main のコミットは、題を「PR のタイトル (#番号)」、本文を PR のコミットの題の箇条書きにする。`--dry-run` は確かめるだけ | [マージの条件](rules/workflow.md#マージの条件)、[PR の流れ](rules/workflow.md#pr-の流れ) の 5 |
+
+- **マージの条件は変えない:** `merge-pr.mjs` が確かめるのは、共通のマージの条件のうち機械で確かめられるもの（検査が全部合格、最新のコミットへの AI レビューがマージ可、ぶつかりがない）と、OK の条件。仕様書と決定記録の条件は機械では確かめられないので、マージの前に作業する AI が見る。道具はそのことを出力に書く
+- **OK がないとマージしない:** 本文の「SilMo さんの OK」か最新の AI レビューが「要る」とする PR（欄がない、はっきりしないとき、AI レビューの OK の行を読めないときも要るとする）と、「受け入れる警告」がある PR は、`--ok` に SilMo さんの OK（言葉か、それがある場所）を渡さないとマージしない。渡した OK はマージのコミットに残す。道具は OK の言葉が本物かを確かめられないので、`--ok` に書けるのは SilMo さん本人から受けた OK だけ
+- **OK の読み方:** 本文の「SilMo さんの OK」は、欄の最初の中身のある行の書き出しの語（「要る」「要らない」）だけで読み、その後ろは理由として読まない。AI レビューは、結果の形の「概要」の `SilMo さんの OK:` の行の頭の語で読む（[AI レビューの手順](prompt/review-prompt.md) の結果の形）
+- **AI レビューの見分け方:** AI レビューとして数えるのは、書いた人が `github-actions[bot]`（GitHub Actions が `GITHUB_TOKEN` で書いたもの）で、本文が「## レビュー結果」で始まり、取り下げられていないもの。ほかの人やほかのアプリが同じ見出しで出したレビューは数えない。ただし、これは書いた人の名前を見るだけで、AI レビューのワークフローが出した証明にはならない。同じリポジトリのほかのワークフローや、PR が足したり変えたりしたワークフローも、同じ名前で出せる。そのため、PR が `.github/workflows/` か `.github/actions/` の下に触れる（最後の差分のほか、PR のどれかのコミットで足す、変える、消す、名前を変えるのも含む。base を取り込んだマージのコミットで入ったものも含む）とき、または変わったファイルやコミットを読みきれないときは、AI レビューが何と言っても OK が要るとする。見るのは、今の PR のコミットの一覧にあるコミットだけ。force push で履歴から外したコミットで足したワークフローや、別のブランチの push で動くワークフローは見分けられないので、この守りの外になる。この守りは、書き込みの権限で PR のファイルを動かすワークフローが、この 2 つの場所のほかにないリポジトリでだけ効く（ai-review はそう）。たとえば `pull-requests: write` を持つ CI が PR の `npm test` を流すリポジトリでは、PR が `package.json` を変えるだけで同じ名前のレビューを出せるので、名前での見分けは守りにならない。道具を使うリポジトリは、自分の CI がこの前提を崩していないかを確かめる
+- **終わりのコード:** うまくいけば 0、エラーは 1、`merge-pr.mjs` が条件不足でマージしなかったときは 2、`proposal-to-issue.mjs` が同じファイルの issue を見つけて止まったときは 3
+- **署名:** コメントや issue の後ろに足す文（署名など）は、`--footer-file` にファイルで渡す
+- **スレッドと下書き:** スレッドを畳むのと下書きを外すのは REST に道がないので、GraphQL を使う。クラウドの Claude Code の環境は GraphQL を通さないかわりに `pulls/{番号}/ccr/` の道を用意しているので、そちらを先に試し、GitHub が 404 を返したら GraphQL に切り替える
+- **権限:** 道具は、動かした人の `gh` の権限で書き込む（PR、コメント、issue、ラベル、マージ）。権限を足すことはしない
+- **テスト:** 偽物の GitHub を使ったテストを、[.github/workflows/check.yml](.github/workflows/check.yml) で PR ごとに回す
 
 ## 版の決まり
 
