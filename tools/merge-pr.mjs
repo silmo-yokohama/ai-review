@@ -76,13 +76,13 @@ export function commitMessage(commits, ok) {
     );
   if (commits.list === null) {
     lines.push("- （PR のコミットの一覧を読めなかった）");
-  } else if (!commits.complete) {
-    const rest =
-      typeof commits.total === "number"
-        ? ` ${commits.total - commits.list.length} 件`
-        : "";
+  } else if (typeof commits.total !== "number") {
     lines.push(
-      `- ほか${rest}（GitHub が返すのは 250 件までで、読みきれなかった）`,
+      "- （PR のコミットの数が分からず、全部を読めたか確かめられなかった）",
+    );
+  } else if (!commits.complete) {
+    lines.push(
+      `- ほか ${commits.total - commits.list.length} 件（GitHub が返すのは 250 件までで、読みきれなかった）`,
     );
   }
   if (ok) {

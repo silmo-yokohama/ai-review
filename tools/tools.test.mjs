@@ -21,9 +21,11 @@ import {
 } from "./lib/github.mjs";
 import {
   acceptedWarnings,
+  changedWorkflows,
   latestAiReview,
   okFromBody,
   readOkWord,
+  readPrCommits,
   REVIEW_OK_LABEL,
   section,
   summarizeChecks,
@@ -873,6 +875,37 @@ describe("merge-pr", () => {
       assert.match(d.output(), /ファイルかコミットを読みきれず/, route);
       assert.ok(!merged(calls), route);
     }
+  });
+
+  it("PR の言うコミットの数が分からないときと、コミットを渡さないときは、読みきれないとして要るとする", () => {
+    const { api } = fakeGitHub(prWorld());
+    const unknown = readPrCommits(api, "o/r", 5, undefined);
+    assert.equal(unknown.complete, false);
+    assert.equal(
+      changedWorkflows(api, "o/r", 5, { changedFiles: 1, commits: unknown }),
+      null,
+    );
+    assert.equal(changedWorkflows(api, "o/r", 5, { changedFiles: 1 }), null);
+    assert.deepEqual(
+      changedWorkflows(api, "o/r", 5, {
+        changedFiles: 1,
+        commits: readPrCommits(api, "o/r", 5, 3),
+      }),
+      [],
+    );
+
+    const world = prWorld();
+    delete world["GET repos/o/r/pulls/5"].commits;
+    const { api: noCount, calls } = fakeGitHub(world);
+    const d = deps(noCount);
+    assert.equal(mergePr(["--pr", "5"], d), EXIT_NOT_READY);
+    assert.match(d.output(), /ファイルかコミットを読みきれず/);
+    assert.ok(!merged(calls));
+    assert.equal(mergePr(["--pr", "5", "--ok", "OK"], d), 0);
+    assert.match(
+      calls.find((call) => call.method === "PUT").body.commit_message,
+      /- （PR のコミットの数が分からず、全部を読めたか確かめられなかった）\n\nSilMo さんの OK: OK$/,
+    );
   });
 
   it("PR のコミットは 1 回だけ読み、読みきれなかったことをマージのコミットに書く", () => {

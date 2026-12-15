@@ -308,7 +308,7 @@ export function evaluate(api, repo, number, { ok } = {}) {
 }
 
 /**
- * PR のコミットを読む。GitHub が PR のコミットを返すのは 250 件までなので、PR が言う数（total）より少なければ complete は false。
+ * PR のコミットを読む。GitHub が PR のコミットを返すのは 250 件までなので、PR が言う数（total）より少ないか、数が分からなければ complete は false。
  * 読む途中で失敗したら list は null。ワークフローの守りとマージのコミットの本文は、この 1 回の読みを使う。
  * @param {Function} api
  * @param {string} repo
@@ -322,9 +322,10 @@ export function readPrCommits(api, repo, number, total) {
     const list = fetchAll(api, `repos/${repo}/pulls/${number}/commits`, {
       maxPages: 3,
     });
+    // 数が分からないと、GitHub が 250 件で切ったかを確かめられないので、読みきれたとしない（迷ったら要る）
     return {
       list,
-      complete: known === null || list.length >= known,
+      complete: known !== null && list.length >= known,
       total: known,
     };
   } catch (error) {
@@ -346,7 +347,7 @@ export function readPrCommits(api, repo, number, total) {
  * @param {string} repo
  * @param {number} number
  * @param {{changedFiles?: number, commits?: {list: object[] | null, complete: boolean}}} [expected]
- *   PR が言う変わったファイルの数と、readPrCommits で読んだコミット（渡さなければここで読む）
+ *   PR が言う変わったファイルの数と、readPrCommits で読んだコミット（渡さないと、読みきれないとして null を返す）
  * @returns {string[] | null}
  */
 export function changedWorkflows(api, repo, number, expected = {}) {
@@ -374,9 +375,8 @@ export function changedWorkflows(api, repo, number, expected = {}) {
       return null;
     }
     add(files);
-    const commits =
-      expected.commits ?? readPrCommits(api, repo, number, undefined);
-    if (commits.list === null || !commits.complete) {
+    const commits = expected.commits;
+    if (!commits || commits.list === null || !commits.complete) {
       return null;
     }
     for (const commit of commits.list) {
