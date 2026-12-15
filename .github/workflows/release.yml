@@ -43,8 +43,14 @@ jobs:
           fi
           current="$(jq -r '.object.sha' <<< "${v1_ref}")"
 
-          # 版のタグ（v1.0.N）の一覧。番号の一番大きいものを、最後に配った版とする
+          # 版のタグ（v1.0.N）の一覧。番号の一番大きいものを、最後に配った版とする。
+          # 版のタグも注釈なしのタグ（コミットを直接指す）であることを前提にし、違うものがあれば止める
           tags="$(gh api "repos/${repo}/git/matching-refs/tags/v1.0.")"
+          annotated="$(jq -r '[.[] | select(.object.type != "commit") | .ref | sub("^refs/tags/"; "")] | join(" ")' <<< "${tags}")"
+          if [ -n "${annotated}" ]; then
+            echo "::error::版のタグ ${annotated} がコミットを直接指していない（注釈付きのタグ）。v1 は動かさない。SilMo さんに確かめる（README.md#版の決まり）"
+            exit 1
+          fi
           latest="$(jq -c '[.[] | (.ref | capture("^refs/tags/v1\\.0\\.(?<n>0|[1-9][0-9]*)$")?) as $m
             | select($m != null) | {n: ($m.n | tonumber), sha: .object.sha}] | max_by(.n) // empty' <<< "${tags}")"
 
@@ -122,7 +128,7 @@ jobs:
               sleep 10
             done
             if [ "${merged}" -eq 0 ]; then
-              echo "::error::${c} は main にマージされた PR に入っていない（直接 push など）。v1 は動かさない。SilMo さんが確かめるまで、ほかの PR もマージしない"
+              echo "::error::${c} は main にマージされた PR に入っていない（直接 push など）。v1 は動かさない。SilMo さんが確かめるまで、ほかの PR もマージしない。確かめたら、SilMo さんが PC から v1 を進める（README.md#版の決まり）"
               exit 1
             fi
           done
