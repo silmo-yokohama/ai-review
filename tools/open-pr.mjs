@@ -33,7 +33,7 @@ export function main(argv, deps) {
   }
   const body = deps.readFile(args["body-file"]);
   const ok = okFromBody(body);
-  if (/ない$|両方がある$/.test(ok.reason)) {
+  if (!ok.explicit) {
     throw new ToolError(
       `${ok.reason}。「SilMo さんの OK」に「要る」か「要らない」のどちらかと、その理由を書く`,
     );

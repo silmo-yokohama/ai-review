@@ -45,18 +45,35 @@ export function ghApi(method, path, body) {
   return out.trim() === "" ? null : JSON.parse(out);
 }
 
-/** 何ページかに分かれた一覧を、上限のページまで読んでつなぐ */
-export function fetchAll(api, path, maxPages = 10) {
+// 1 ページに頼む件数（GitHub の上限）
+export const PER_PAGE = 100;
+
+/**
+ * 何ページかに分かれた一覧を、上限のページまで読んでつなぐ。
+ * @param {Function} api
+ * @param {string} path
+ * @param {{maxPages?: number, pick?: (result: any) => any[]}} [options] pick は、返った値から並びを取り出す（並びでなく包んで返る道のため）
+ */
+export function fetchAll(
+  api,
+  path,
+  { maxPages = 10, pick = (result) => result } = {},
+) {
   const items = [];
   for (let page = 1; page <= maxPages; page += 1) {
     const separator = path.includes("?") ? "&" : "?";
-    const batch = api("GET", `${path}${separator}per_page=100&page=${page}`);
+    const batch =
+      pick(
+        api("GET", `${path}${separator}per_page=${PER_PAGE}&page=${page}`),
+      ) ?? [];
     items.push(...batch);
-    if (batch.length < 100) {
+    if (batch.length < PER_PAGE) {
       return items;
     }
   }
-  throw new ToolError(`${path} を ${maxPages} ページまでで読みきれなかった`);
+  throw new ToolError(
+    `${path} を ${maxPages} ページ（${maxPages * PER_PAGE} 件）までで読みきれなかった`,
+  );
 }
 
 /**

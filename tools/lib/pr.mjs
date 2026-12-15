@@ -5,6 +5,10 @@
 import { fetchAll, ToolError } from "./github.mjs";
 
 const REVIEW_HEADING = "## レビュー結果";
+// AI レビューを書くのは、AI レビューのワークフローが GITHUB_TOKEN で動かす GitHub Actions の利用者
+export const REVIEW_AUTHOR = "github-actions[bot]";
+// AI レビューの結果の形（prompt/review-prompt.md）の「概要」にある、OK が要るかの行の頭
+export const REVIEW_OK_LABEL = "SilMo さんの OK:";
 const OK_HEADING = "SilMo さんの OK";
 const ACCEPTED_HEADING = "受け入れる警告";
 // 検査の結果のうち、合格として扱うもの
@@ -30,30 +34,54 @@ export function section(body, heading) {
 }
 
 /**
- * 本文の「SilMo さんの OK」から、OK が要るかを読む。欄がない、どちらとも書いていない、両方書いてあるときは要るとする
- * （共通の決まりの「迷ったら要る」）。ひな形の「要る／要らない:」の語は読まない。
- * @returns {{required: boolean, reason: string}}
+ * 文の頭の語だけで、OK が要るかを読む。「要る」「要ります」なら true、「要らない」「要りません」なら false、
+ * どちらでもなければ null。後ろに続く理由の文（「OK が要る変更には当たらない」など）は読まない。
+ * 頭の箇条書きの記号、太字、ひな形の「要る／要らない:」は飛ばす。
+ * @param {string} text
+ * @returns {boolean | null}
+ */
+export function readOkWord(text) {
+  const head = String(text)
+    .trim()
+    .replace(/^[-*]\s+/, "")
+    .replace(/^要る／要らない\s*[:：]\s*/, "")
+    .replace(/^\*\*|^__/, "")
+    .trim();
+  if (/^(要らない|要りません)/.test(head)) {
+    return false;
+  }
+  if (/^(要る|要ります)/.test(head)) {
+    return true;
+  }
+  return null;
+}
+
+/**
+ * 本文の「SilMo さんの OK」から、OK が要るかを読む。欄の最初の中身のある行の頭の語だけで決め、後ろは理由として読まない。
+ * 欄がない、頭の語が「要る」でも「要らない」でもないときは、要るとし、はっきりしないとする（共通の決まりの「迷ったら要る」）。
+ * @returns {{required: boolean, explicit: boolean, reason: string}}
  */
 export function okFromBody(body) {
   const text = section(body, OK_HEADING);
   if (text === null) {
-    return { required: true, reason: "本文に「SilMo さんの OK」の欄がない" };
+    return {
+      required: true,
+      explicit: false,
+      reason: "本文に「SilMo さんの OK」の欄がない",
+    };
   }
-  const plain = text.replaceAll("要る／要らない", "");
-  const needs = plain.includes("要る");
-  const notNeeded = plain.includes("要らない");
-  if (needs && !notNeeded) {
-    return { required: true, reason: "本文の欄が「要る」" };
+  const first = text.split(/\r?\n/).find((line) => line.trim() !== "") ?? "";
+  const word = readOkWord(first);
+  if (word === null) {
+    return {
+      required: true,
+      explicit: false,
+      reason: "本文の欄の書き出しが「要る」でも「要らない」でもない",
+    };
   }
-  if (notNeeded && !needs) {
-    return { required: false, reason: "本文の欄が「要らない」" };
-  }
-  return {
-    required: true,
-    reason: needs
-      ? "本文の欄に「要る」と「要らない」の両方がある"
-      : "本文の欄に「要る」も「要らない」もない",
-  };
+  return word
+    ? { required: true, explicit: true, reason: "本文の欄が「要る」" }
+    : { required: false, explicit: true, reason: "本文の欄が「要らない」" };
 }
 
 /** 本文の「受け入れる警告」に、警告が書いてあるか。欄がない、空、「なし」なら書いていない */
@@ -63,12 +91,19 @@ export function acceptedWarnings(body) {
 }
 
 /**
- * PR のレビューから、いちばん新しい AI レビューを読む。AI レビューは本文が「## レビュー結果」で始まる。
+ * PR のレビューから、いちばん新しい AI レビューを読む。AI レビューは、AI レビューのワークフロー（REVIEW_AUTHOR）が出し、
+ * 本文が「## レビュー結果」で始まるもの。ほかの人が同じ見出しで出したもの、下書きと取り下げられたものは数えない。
+ * okRequired は、結果の形の「SilMo さんの OK:」の行の頭の語で読み、行がない、読めないときは null。
  * @returns {null | {commitId: string, verdict: string, okRequired: boolean | null, counts: Record<string, number>, url: string}}
  */
 export function latestAiReview(reviews) {
-  const ai = reviews.filter((review) =>
-    String(review.body ?? "").startsWith(REVIEW_HEADING),
+  const ai = reviews.filter(
+    (review) =>
+      review.user?.login === REVIEW_AUTHOR &&
+      review.user?.type === "Bot" &&
+      review.state !== "PENDING" &&
+      review.state !== "DISMISSED" &&
+      String(review.body ?? "").startsWith(REVIEW_HEADING),
   );
   const last = ai.at(-1);
   if (!last) {
@@ -81,13 +116,25 @@ export function latestAiReview(reviews) {
       .split("\n")
       .map((line) => line.trim())
       .find((line) => line !== "") ?? "";
-  const ok = /\*\*SilMo さんの OK:\*\*\s*(要らない|要る)/.exec(body)?.[1];
+  const okLine = body
+    .split("\n")
+    .map((line) =>
+      line
+        .trim()
+        .replace(/^[-*]\s+/, "")
+        .replaceAll("**", ""),
+    )
+    .find((line) => line.startsWith(REVIEW_OK_LABEL));
+  const okRequired =
+    okLine === undefined
+      ? null
+      : readOkWord(okLine.slice(REVIEW_OK_LABEL.length));
   const count = (label) =>
     Number(new RegExp(`${label}: (\\d+) 件`).exec(body)?.[1] ?? 0);
   return {
     commitId: last.commit_id,
     verdict,
-    okRequired: ok === undefined ? null : ok === "要る",
+    okRequired,
     counts: {
       critical: count("クリティカル"),
       warning: count("警告"),
@@ -147,8 +194,20 @@ export function evaluate(api, repo, number, { ok } = {}) {
     fetchAll(api, `repos/${repo}/pulls/${number}/reviews`),
   );
   const okBody = okFromBody(pr.body);
-  const okRequired = okBody.required || review?.okRequired === true;
+  // AI レビューが「要る」か、OK の行を読めないときも要るとする（迷ったら要る）。AI レビューがないときは、レビューの条件で止まる
+  const reviewOk =
+    review === null
+      ? ""
+      : review.okRequired === true
+        ? "。AI レビューも「要る」"
+        : review.okRequired === null
+          ? "。AI レビューの OK の行を読めないので要るとした"
+          : "";
+  const okRequired =
+    okBody.required || (review !== null && review.okRequired !== false);
   const accepted = acceptedWarnings(pr.body);
+  // --ok が要るのは、OK が要る PR と、受け入れる警告がある PR。マージの道具もこの値を使う
+  const okNeeded = okRequired || accepted !== null;
   const hasOk = typeof ok === "string" && ok.trim() !== "";
 
   const conditions = [
@@ -195,7 +254,7 @@ export function evaluate(api, repo, number, { ok } = {}) {
     {
       name: "OK が要る変更は、SilMo さんがマージに OK を出している",
       met: !okRequired || hasOk,
-      detail: `${okRequired ? "要る" : "要らない"}（${okBody.reason}${review?.okRequired === true ? "。AI レビューも「要る」" : ""}）${okRequired ? (hasOk ? "。--ok あり" : "。--ok がない") : ""}`,
+      detail: `${okRequired ? "要る" : "要らない"}（${okBody.reason}${reviewOk}）${okRequired ? (hasOk ? "。--ok あり" : "。--ok がない") : ""}`,
     },
     {
       name: "GitHub の上で、ぶつかりなくマージできる",
@@ -208,24 +267,25 @@ export function evaluate(api, repo, number, { ok } = {}) {
             : "",
     },
   ];
-  return { pr, head, checks, review, okRequired, accepted, conditions };
+  return {
+    pr,
+    head,
+    checks,
+    review,
+    okRequired,
+    accepted,
+    okNeeded,
+    ok: okNeeded && hasOk ? ok.trim() : null,
+    conditions,
+  };
 }
 
 /** コミットの check run を全部読む。この道は並びでなく { check_runs } の形で返る */
 function fetchCheckRuns(api, repo, sha) {
-  const runs = [];
-  for (let page = 1; page <= 5; page += 1) {
-    const result = api(
-      "GET",
-      `repos/${repo}/commits/${sha}/check-runs?per_page=100&page=${page}`,
-    );
-    const batch = result?.check_runs ?? [];
-    runs.push(...batch);
-    if (batch.length < 100) {
-      return runs;
-    }
-  }
-  throw new ToolError("check run を 500 件までで読みきれなかった");
+  return fetchAll(api, `repos/${repo}/commits/${sha}/check-runs`, {
+    maxPages: 5,
+    pick: (result) => result?.check_runs ?? [],
+  });
 }
 
 /** 機械では確かめられず、マージの前に人（作業する AI）が見る条件 */

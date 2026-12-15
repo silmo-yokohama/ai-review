@@ -45,8 +45,10 @@ export function main(argv, deps) {
       sha: result.head,
       commit_title: `${result.pr.title} (#${number})`,
       commit_message: commitMessage(
-        fetchAll(deps.api, `repos/${repo}/pulls/${number}/commits`, 3),
-        result.okRequired || result.accepted !== null ? args.ok.trim() : null,
+        fetchAll(deps.api, `repos/${repo}/pulls/${number}/commits`, {
+          maxPages: 3,
+        }),
+        result.ok,
       ),
     });
   } catch (error) {

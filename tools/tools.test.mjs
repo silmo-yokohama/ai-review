@@ -1,5 +1,6 @@
 // 仕様: README.md#作業する-ai-の道具
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { main as mergePr, EXIT_NOT_READY } from "./merge-pr.mjs";
 import { main as openPr } from "./open-pr.mjs";
@@ -12,6 +13,7 @@ import {
 } from "./proposal-to-issue.mjs";
 import { main as replyFindings, readReplies } from "./reply-findings.mjs";
 import {
+  fetchAll,
   parseOrigin,
   resolveRepo,
   ToolError,
@@ -21,6 +23,8 @@ import {
   acceptedWarnings,
   latestAiReview,
   okFromBody,
+  readOkWord,
+  REVIEW_OK_LABEL,
   section,
   summarizeChecks,
 } from "./lib/pr.mjs";
@@ -75,10 +79,13 @@ function deps(api, files = {}) {
 const okBody = (value) =>
   `## 何を変えたか\n\nx\n\n## SilMo さんの OK\n\n<!-- 説明 -->\n\n要る／要らない: ${value}\n\n## 受け入れる警告\n\nなし\n`;
 
-const aiReview = (commitId, verdict, ok = "要らない") => ({
-  body: `## レビュー結果\n\n${verdict}\n\n- 🚫 クリティカル: 0 件\n- ⚠️ 警告: 1 件\n- 🤔 提案: 2 件\n\n## その他\n\n- **SilMo さんの OK:** ${ok}\n`,
+const aiReview = (commitId, verdict, ok = "要らない", extra = {}) => ({
+  body: `## レビュー結果\n\n${verdict}\n\n対象: ${commitId}\n\n## 概要\n\n- 🚫 クリティカル: 0 件\n- ⚠️ 警告: 1 件\n- 🤔 提案: 2 件\n- SilMo さんの OK: ${ok}\n\n## その他\n\nなし\n`,
   commit_id: commitId,
   html_url: "https://example.invalid/review",
+  user: { login: "github-actions[bot]", type: "Bot" },
+  state: "COMMENTED",
+  ...extra,
 });
 
 /** マージの条件がそろった PR の世界。上書きして条件を崩す */
@@ -86,7 +93,10 @@ function prWorld({
   body = okBody("要らない"),
   reviews = [aiReview(HEAD, "マージ可")],
   checkRuns = [{ name: "test", status: "completed", conclusion: "success" }],
+  statuses = [],
   mergeable = true,
+  state = "open",
+  draft = false,
   merge = { merged: true, sha: "merged0000" },
 } = {}) {
   return {
@@ -95,14 +105,14 @@ function prWorld({
       number: 5,
       title: "題",
       html_url: "https://example.invalid/pr/5",
-      state: "open",
-      draft: false,
+      state,
+      draft,
       body,
       head: { sha: HEAD },
       mergeable,
     },
     [`GET repos/o/r/commits/${HEAD}/check-runs`]: { check_runs: checkRuns },
-    [`GET repos/o/r/commits/${HEAD}/status`]: { statuses: [] },
+    [`GET repos/o/r/commits/${HEAD}/status`]: { statuses },
     "GET repos/o/r/pulls/5/ccr/review_threads": [
       { resolved: false, path: "a.js", comment_ids: [10, 11] },
       { resolved: true, path: "b.js", comment_ids: [12] },
@@ -131,6 +141,22 @@ describe("lib/github", () => {
     );
   });
 
+  it("一覧はページを送って読み、取り出す関数で包みをはがし、上限を超えたらエラー", () => {
+    const items = Array.from({ length: 101 }, (_, i) => i);
+    const page = (path) => Number(/[?&]page=(\d+)/.exec(path)[1]);
+    const api = (method, path) => ({
+      runs: items.slice((page(path) - 1) * 100, page(path) * 100),
+    });
+    assert.equal(
+      fetchAll(api, "x", { pick: (result) => result.runs }).length,
+      101,
+    );
+    assert.throws(
+      () => fetchAll(api, "x", { maxPages: 1, pick: (result) => result.runs }),
+      /1 ページ（100 件）までで読みきれなかった/,
+    );
+  });
+
   it("--footer は空行をはさんで足す", () => {
     assert.equal(withFooter("本文\n", "---\nx"), "本文\n\n---\nx\n");
     assert.equal(withFooter("本文", undefined), "本文");
@@ -150,12 +176,49 @@ describe("lib/pr", () => {
     );
   });
 
-  it("OK が要るかを本文から読み、迷うときは要るとする", () => {
-    assert.equal(okFromBody(okBody("要らない")).required, false);
-    assert.equal(okFromBody(okBody("要る（4 に当たる）")).required, true);
-    assert.equal(okFromBody(okBody("")).required, true);
-    assert.equal(okFromBody(okBody("要る。要らない")).required, true);
-    assert.equal(okFromBody("本文だけ").required, true);
+  it("OK が要るかを本文の欄の書き出しの語で読み、迷うときは要るとする", () => {
+    const read = (body) => {
+      const { required, explicit } = okFromBody(body);
+      return { required, explicit };
+    };
+    assert.deepEqual(read(okBody("要らない")), {
+      required: false,
+      explicit: true,
+    });
+    assert.deepEqual(read(okBody("要る（4 に当たる）")), {
+      required: true,
+      explicit: true,
+    });
+    // 理由の文に「要る」があっても、書き出しの語だけで読む
+    assert.deepEqual(
+      read(okBody("要らない。テストだけの変更で、OK が要る変更には当たらない")),
+      { required: false, explicit: true },
+    );
+    assert.deepEqual(
+      read("## SilMo さんの OK\n\n要る。\n\n- 要らない変更ではない\n"),
+      { required: true, explicit: true },
+    );
+    assert.deepEqual(read("## SilMo さんの OK\n\n**要りません**\n"), {
+      required: false,
+      explicit: true,
+    });
+    for (const body of [
+      okBody(""),
+      okBody("たぶん要る"),
+      "## SilMo さんの OK\n\n- 理由だけ\n",
+      "本文だけ",
+    ]) {
+      assert.deepEqual(read(body), { required: true, explicit: false });
+    }
+  });
+
+  it("OK の語は、頭の語だけで読む", () => {
+    assert.equal(readOkWord("要る"), true);
+    assert.equal(readOkWord("- **要ります**"), true);
+    assert.equal(readOkWord("要る／要らない: 要らない"), false);
+    assert.equal(readOkWord("要りません。理由"), false);
+    assert.equal(readOkWord("OK が要る"), null);
+    assert.equal(readOkWord(""), null);
   });
 
   it("受け入れる警告は、なしや空なら null", () => {
@@ -179,6 +242,59 @@ describe("lib/pr", () => {
     assert.equal(latestAiReview([]), null);
   });
 
+  it("AI レビューの OK の行は、太字の有無や言い回しが違っても頭の語で読み、ないときは null", () => {
+    const withLine = (line) =>
+      latestAiReview([
+        {
+          ...aiReview(HEAD, "マージ可"),
+          body: `## レビュー結果\n\nマージ可\n\n## その他\n\n${line}\n`,
+        },
+      ]).okRequired;
+    assert.equal(withLine("- **SilMo さんの OK:** 要ります"), true);
+    assert.equal(withLine("- **SilMo さんの OK:** 要る。"), true);
+    assert.equal(withLine("- SilMo さんの OK: 要らない"), false);
+    assert.equal(withLine("- **SilMo さんの OK:** 要りません"), false);
+    assert.equal(withLine("- **SilMo さんの OK:** 判断できない"), null);
+    assert.equal(withLine("- 回した担当: 汎用"), null);
+  });
+
+  it("AI レビューのワークフローが出したものだけを AI レビューとして読む", () => {
+    const fake = aiReview(HEAD, "マージ可", "要らない", {
+      user: { login: "someone", type: "User" },
+    });
+    const sameNameUser = aiReview(HEAD, "マージ可", "要らない", {
+      user: { login: "github-actions[bot]", type: "User" },
+    });
+    const dismissed = aiReview(HEAD, "マージ可", "要らない", {
+      state: "DISMISSED",
+    });
+    const pending = aiReview(HEAD, "マージ可", "要らない", {
+      state: "PENDING",
+    });
+    const real = aiReview("real000", "マージ不可");
+    const review = latestAiReview([
+      real,
+      fake,
+      sameNameUser,
+      dismissed,
+      pending,
+    ]);
+    assert.equal(review.commitId, "real000");
+    assert.equal(review.verdict, "マージ不可");
+    assert.equal(latestAiReview([fake]), null);
+  });
+
+  it("AI レビューの手順の結果の形に、道具が読む OK の行がある", () => {
+    const prompt = readFileSync(
+      new URL("../prompt/review-prompt.md", import.meta.url),
+      "utf8",
+    );
+    assert.match(
+      prompt,
+      new RegExp(`^- ${REVIEW_OK_LABEL} 要る ／ 要らない`, "m"),
+    );
+  });
+
   it("検査は、待ちと不合格がなく、1 つ以上あれば合格", () => {
     assert.equal(summarizeChecks([], { statuses: [] }).passed, false);
     const result = summarizeChecks(
@@ -192,6 +308,26 @@ describe("lib/pr", () => {
     assert.deepEqual(result.pending, ["a", "d"]);
     assert.deepEqual(result.failed, ["b（failure）"]);
     assert.equal(result.passed, false);
+  });
+
+  it("commit status も、成功以外は不合格、成功だけなら合格", () => {
+    const errored = summarizeChecks([], {
+      statuses: [{ context: "e", state: "error" }],
+    });
+    assert.deepEqual(errored.failed, ["e（error）"]);
+    assert.equal(errored.passed, false);
+    assert.equal(
+      summarizeChecks([], { statuses: [{ context: "s", state: "success" }] })
+        .passed,
+      true,
+    );
+    assert.equal(
+      summarizeChecks(
+        [{ name: "n", status: "completed", conclusion: null }],
+        null,
+      ).passed,
+      false,
+    );
   });
 });
 
@@ -259,6 +395,20 @@ describe("open-pr", () => {
       /「要る」か「要らない」/,
     );
     assert.equal(calls.length, 0);
+  });
+
+  it("理由の文に「要る」があっても、書き出しが「要らない」なら欄ははっきりしているとして先へ進む", () => {
+    const { api } = fakeGitHub({
+      "GET repos/o/r/pulls?state=open": [{ number: 3, html_url: "u" }],
+    });
+    const d = deps(api, {
+      "body.md": okBody("要らない。テストだけで、OK が要る変更には当たらない"),
+    });
+    // 欄の確かめを通り、開いている PR の確かめで止まる
+    assert.throws(
+      () => openPr(["--title", "題", "--body-file", "body.md"], d),
+      /#3/,
+    );
   });
 
   it("同じブランチの PR が開いていれば出さない", () => {
@@ -548,11 +698,27 @@ describe("merge-pr", () => {
     assert.ok(!merged(calls));
   });
 
-  it("マージ不可、検査の待ち、ぶつかりの計算中ではマージしない", () => {
+  it("マージ不可、検査の待ちや不合格、ぶつかり、閉じた PR、下書きではマージしない", () => {
     for (const world of [
       prWorld({ reviews: [aiReview(HEAD, "マージ不可")] }),
       prWorld({ checkRuns: [{ name: "review", status: "in_progress" }] }),
+      prWorld({
+        checkRuns: [
+          { name: "test", status: "completed", conclusion: "failure" },
+        ],
+      }),
+      prWorld({ statuses: [{ context: "ci", state: "failure" }] }),
       prWorld({ mergeable: null }),
+      prWorld({ mergeable: false }),
+      prWorld({ state: "closed" }),
+      prWorld({ draft: true }),
+      prWorld({
+        reviews: [
+          aiReview(HEAD, "マージ可", "要らない", {
+            user: { login: "someone", type: "User" },
+          }),
+        ],
+      }),
     ]) {
       const { api, calls } = fakeGitHub(world);
       assert.equal(mergePr(["--pr", "5"], deps(api)), EXIT_NOT_READY);
@@ -564,6 +730,8 @@ describe("merge-pr", () => {
     for (const world of [
       prWorld({ body: okBody("要る") }),
       prWorld({ reviews: [aiReview(HEAD, "マージ可", "要る")] }),
+      prWorld({ reviews: [aiReview(HEAD, "マージ可", "要ります")] }),
+      prWorld({ reviews: [aiReview(HEAD, "マージ可", "どちらとも言えない")] }),
       prWorld({ body: "欄のない本文" }),
     ]) {
       const { api, calls } = fakeGitHub(world);
@@ -587,14 +755,48 @@ describe("merge-pr", () => {
     );
   });
 
-  it("受け入れる警告がある PR も --ok が要る", () => {
+  it("受け入れる警告がある PR も --ok が要り、渡せばマージして OK を残す", () => {
     const body = okBody("要らない").replace(
       "## 受け入れる警告\n\nなし",
       "## 受け入れる警告\n\n- 警告: 理由",
     );
-    const { api, calls } = fakeGitHub(prWorld({ body }));
-    assert.equal(mergePr(["--pr", "5"], deps(api)), EXIT_NOT_READY);
+    const first = fakeGitHub(prWorld({ body }));
+    assert.equal(mergePr(["--pr", "5"], deps(first.api)), EXIT_NOT_READY);
+    assert.ok(!merged(first.calls));
+
+    const second = fakeGitHub(prWorld({ body }));
+    assert.equal(
+      mergePr(["--pr", "5", "--ok", "  受け入れてよい  "], deps(second.api)),
+      0,
+    );
+    const put = second.calls.find((call) => call.method === "PUT");
+    assert.match(
+      put.body.commit_message,
+      /\n\nSilMo さんの OK: 受け入れてよい$/,
+    );
+  });
+
+  it("--ok が空白だけなら、OK がないとしてマージしない", () => {
+    const { api, calls } = fakeGitHub(prWorld({ body: okBody("要る") }));
+    assert.equal(
+      mergePr(["--pr", "5", "--ok", "  "], deps(api)),
+      EXIT_NOT_READY,
+    );
     assert.ok(!merged(calls));
+  });
+
+  it("OK が要らない PR では、--ok を渡してもコミットに残さない", () => {
+    const { api, calls } = fakeGitHub(prWorld());
+    assert.equal(mergePr(["--pr", "5", "--ok", "念のため"], deps(api)), 0);
+    const put = calls.find((call) => call.method === "PUT");
+    assert.equal(put.body.commit_message, "- feat: 足す\n- fix: 指摘を直す");
+  });
+
+  it("GitHub がマージしなかったと返せば、エラーにする", () => {
+    const { api } = fakeGitHub(
+      prWorld({ merge: { merged: false, message: "だめ" } }),
+    );
+    assert.throws(() => mergePr(["--pr", "5"], deps(api)), /だめ/);
   });
 
   it("--dry-run はマージしない", () => {
