@@ -15,6 +15,10 @@ const SPECIAL_START = /^[*&!|>%@`{}[\],'"?:#-]/;
 const NULL_WORDS = new Set(["null", "Null", "NULL", "~"]);
 // JavaScript のオブジェクトで特別な意味を持つ名前。自分の項目にならず、知らない名前のチェックもすり抜けるのでエラーにする
 const RESERVED_KEYS = new Set(["__proto__"]);
+// 読む文の大きさと、入れ子の深さの上限。守られていないブランチの一覧も読むので、大きすぎる文や深すぎる入れ子で
+// 読み手が止まったりスタックがあふれたりせず、エラーで返すため。担当と OK の一覧はこの何分の一にも届かない
+const MAX_TEXT_LENGTH = 64 * 1024;
+const MAX_DEPTH = 16;
 
 // YAML 1.1 で真偽値になる語。大文字と小文字を区別せずに見る（true と false は真偽値として読む）
 const BOOLEAN_LIKE_WORDS = new Set(["y", "n", "yes", "no", "on", "off"]);
@@ -39,6 +43,11 @@ const NUMBER_LIKE = new RegExp(
  * @returns {unknown}
  */
 export function parseYamlSubset(text) {
+  if (text.length > MAX_TEXT_LENGTH) {
+    throw new YamlSubsetError(
+      `${MAX_TEXT_LENGTH} 文字より長い（${text.length} 文字）`,
+    );
+  }
   const lines = toLines(text);
   if (lines.length === 0) {
     return null;
@@ -48,7 +57,7 @@ export function parseYamlSubset(text) {
       `${lines[0].number} 行目: 最初の行は字下げしない`,
     );
   }
-  const [value, next] = parseBlock(lines, 0, 0);
+  const [value, next] = parseBlock(lines, 0, 0, 1);
   if (next < lines.length) {
     throw new YamlSubsetError(
       `${lines[next].number} 行目: 字下げがそろっていない`,
@@ -119,13 +128,14 @@ function isSequenceItem(line) {
 }
 
 /** lines[start] から、字下げが indent のブロックを読む。[値, 次の行の位置] を返す */
-function parseBlock(lines, start, indent) {
+function parseBlock(lines, start, indent, depth) {
   return isSequenceItem(lines[start])
-    ? parseSequence(lines, start, indent)
-    : parseMapping(lines, start, indent);
+    ? parseSequence(lines, start, indent, depth)
+    : parseMapping(lines, start, indent, depth);
 }
 
-function parseSequence(lines, start, indent) {
+function parseSequence(lines, start, indent, depth) {
+  checkDepth(depth, lines[start]);
   const items = [];
   let i = start;
   while (
@@ -136,7 +146,7 @@ function parseSequence(lines, start, indent) {
     const line = lines[i];
     const rest = line.text.slice(1).replace(/^ +/, "");
     if (rest === "") {
-      const [value, next] = parseChild(lines, i + 1, indent);
+      const [value, next] = parseChild(lines, i + 1, indent, depth);
       items.push(value);
       i = next;
     } else if (KEY_LINE.test(rest)) {
@@ -146,7 +156,12 @@ function parseSequence(lines, start, indent) {
         { number: line.number, indent: innerIndent, text: rest },
         ...lines.slice(i + 1),
       ];
-      const [value, consumed] = parseMapping(replaced, 0, innerIndent);
+      const [value, consumed] = parseMapping(
+        replaced,
+        0,
+        innerIndent,
+        depth + 1,
+      );
       items.push(value);
       i += consumed;
     } else {
@@ -157,7 +172,8 @@ function parseSequence(lines, start, indent) {
   return [items, i];
 }
 
-function parseMapping(lines, start, indent) {
+function parseMapping(lines, start, indent, depth) {
+  checkDepth(depth, lines[start]);
   const map = {};
   let i = start;
   while (i < lines.length && lines[i].indent === indent) {
@@ -184,11 +200,11 @@ function parseMapping(lines, start, indent) {
       // 値が次の行から始まる。並びは、名前と同じ字下げで書いてもよい（YAML と同じ）
       const next = lines[i + 1];
       if (next && next.indent === indent && isSequenceItem(next)) {
-        const [value, after] = parseSequence(lines, i + 1, indent);
+        const [value, after] = parseSequence(lines, i + 1, indent, depth + 1);
         map[key] = value;
         i = after;
       } else {
-        const [value, after] = parseChild(lines, i + 1, indent);
+        const [value, after] = parseChild(lines, i + 1, indent, depth);
         map[key] = value;
         i = after;
       }
@@ -204,12 +220,20 @@ function parseMapping(lines, start, indent) {
 }
 
 /** 親より深く字下げした子のブロックを読む。子がなければ null（YAML でも空の値は null） */
-function parseChild(lines, start, parentIndent) {
+function parseChild(lines, start, parentIndent, depth) {
   const next = lines[start];
   if (!next || next.indent <= parentIndent) {
     return [null, start];
   }
-  return parseBlock(lines, start, next.indent);
+  return parseBlock(lines, start, next.indent, depth + 1);
+}
+
+function checkDepth(depth, line) {
+  if (depth > MAX_DEPTH) {
+    throw new YamlSubsetError(
+      `${line.number} 行目: 入れ子が ${MAX_DEPTH} 段より深い`,
+    );
+  }
 }
 
 /** 1 行に収まる値（並び、文字列、真偽値）を読む */

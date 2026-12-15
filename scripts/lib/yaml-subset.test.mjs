@@ -93,6 +93,28 @@ describe("parseYamlSubset", () => {
     ["[ ] の中の閉じ括弧", "a: [x]]\n"],
     ["[ ] の中の { }", "a: [b{c}]\n"],
   ];
+  it("入れ子が深すぎる文はエラーにする（スタックをあふれさせない）", () => {
+    const deep = Array.from(
+      { length: 300 },
+      (_, i) => `${" ".repeat(i)}a:`,
+    ).join("\n");
+    assert.throws(() => parseYamlSubset(deep), /16 段より深い/);
+    const seq = Array.from(
+      { length: 20 },
+      (_, i) => `${" ".repeat(i * 2)}-`,
+    ).join("\n");
+    assert.throws(() => parseYamlSubset(seq), /16 段より深い/);
+    const ok = Array.from({ length: 16 }, (_, i) => `${" ".repeat(i)}a:`).join(
+      "\n",
+    );
+    assert.doesNotThrow(() => parseYamlSubset(ok));
+  });
+  it("大きすぎる文はエラーにする", () => {
+    assert.throws(
+      () => parseYamlSubset(`a: ${"x".repeat(70 * 1024)}\n`),
+      /文字より長い/,
+    );
+  });
   it("タブのあとの # もコメントにする（YAML と同じ）", () => {
     assert.deepEqual(parseYamlSubset("a:\n  - b/\t# c\nd: e\t# f\n"), {
       a: ["b/"],

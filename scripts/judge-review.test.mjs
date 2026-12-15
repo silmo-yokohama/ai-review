@@ -7,7 +7,8 @@ import {
   formatFailure,
   formatResult,
   mergeResults,
-  globToRegExp,
+  RulesUnusableError,
+  compileGlob,
   isDependabotPr,
   JudgeError,
   judge,
@@ -52,7 +53,7 @@ const packagePatch = (before, after) =>
     '     "react": "19.0.0"',
   ].join("\n");
 
-describe("globToRegExp", () => {
+describe("compileGlob", () => {
   const cases = [
     ["src/*.ts", "src/a.ts", true],
     ["src/*.ts", "src/lib/a.ts", false],
@@ -71,27 +72,41 @@ describe("globToRegExp", () => {
     ["supabase/migrations", "supabase/migrations", true],
     ["supabase/migrations", "supabase/migrationsx/1.sql", false],
     ["package.json", "apps/package.json", false],
+    ["src/**/x", "src/x", true],
+    ["src/**/x", "src/a/b/x", true],
+    ["src/**/x", "srcx", false],
+    ["a*b*c", "abc", true],
+    ["a*b*c", "a/b/c", false],
+    ["**c", "a/b/c", true],
+    ["src/**", "src", false],
   ];
   for (const [pattern, path, expected] of cases) {
     it(`${pattern} と ${path} は ${expected ? "当たる" : "当たらない"}`, () => {
-      assert.equal(globToRegExp(pattern).test(path), expected);
+      assert.equal(compileGlob(pattern).test(path), expected);
     });
   }
 
   it("/ や ./ で始まるパターンはエラー", () => {
-    assert.throws(() => globToRegExp("/src/**"), JudgeError);
-    assert.throws(() => globToRegExp("./src/**"), JudgeError);
+    assert.throws(() => compileGlob("/src/**"), JudgeError);
+    assert.throws(() => compileGlob("./src/**"), JudgeError);
   });
 
   it("ほかの道具で意味を持つ {} [] ! はエラー", () => {
     for (const pattern of ["src/**/*.{ts,tsx}", "src/[ab].ts", "!foo"]) {
-      assert.throws(() => globToRegExp(pattern), JudgeError, pattern);
+      assert.throws(() => compileGlob(pattern), JudgeError, pattern);
     }
   });
 
+  it("* の多いパターンと長い名前でも、後戻りで止まらない", () => {
+    const glob = compileGlob("*a*a*a*a*a*a*a*a*a*a*b");
+    const started = Date.now();
+    assert.equal(glob.test("a".repeat(20000)), false);
+    assert.ok(Date.now() - started < 2000);
+  });
+
   it("部品の名前のパターンは、フォルダの下に広げない", () => {
-    assert.equal(globToRegExp("next", { path: false }).test("next/x"), false);
-    assert.equal(globToRegExp("next", { path: false }).test("next"), true);
+    assert.equal(compileGlob("next", { path: false }).test("next/x"), false);
+    assert.equal(compileGlob("next", { path: false }).test("next"), true);
   });
 });
 
@@ -674,6 +689,41 @@ describe("run", () => {
     });
   }
 
+  it("既定のブランチでない base の一覧の入れ子が深すぎても、既定のブランチの一覧で判定する", () => {
+    const deep = Array.from(
+      { length: 100 },
+      (_, i) => `${" ".repeat(i)}a:`,
+    ).join("\n");
+    const { api } = fakeApi({
+      pr: basePr(1, "loose"),
+      rulesText: deep,
+      rulesByRef: { main: rulesText },
+      files: [{ filename: "supabase/migrations/1.sql" }],
+    });
+    const text = run("o/r", "7", { api });
+    assert.match(text, /- 使えなかった一覧: base の abcdef0（".*読めない/);
+    assert.match(text, /- SilMo さんの OK: 要る/);
+  });
+
+  it("既定のブランチでない base の一覧を GitHub から読めなかったときは、判定できなかったにする", () => {
+    const { api: inner } = fakeApi({
+      pr: basePr(1, "loose"),
+      rulesText,
+      files: [{ filename: "a.md" }],
+    });
+    const api = (path, options) => {
+      if (path.includes("?ref=abcdef0123456789")) {
+        throw new JudgeError("gh api が失敗した: 502");
+      }
+      return inner(path, options);
+    };
+    assert.throws(
+      () => run("o/r", "7", { api }),
+      (error) =>
+        error instanceof JudgeError && !(error instanceof RulesUnusableError),
+    );
+  });
+
   it("既定のブランチの一覧が形が違えば判定しない", () => {
     const { api } = fakeApi({
       pr: basePr(0, "loose"),
@@ -681,7 +731,7 @@ describe("run", () => {
       rulesByRef: { main: "approval: yes\n" },
       files: [],
     });
-    assert.throws(() => run("o/r", "7", { api }));
+    assert.throws(() => run("o/r", "7", { api }), RulesUnusableError);
   });
 
   it("既定のブランチに一覧がなければ判定しない", () => {

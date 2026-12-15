@@ -47,6 +47,9 @@ const MAX_FILE_PAGES = 30;
 const MAX_COMMIT_PAGES = 3;
 
 export class JudgeError extends Error {}
+// 一覧がない、または読めない形だったことを表すエラー。base が既定のブランチでないときの base の一覧だけは、これなら飛ばして続ける。
+// GitHub から読めなかった（404 でない失敗）ときは JudgeError のままにし、判定できなかったにする
+export class RulesUnusableError extends JudgeError {}
 
 /**
  * 一覧の中身を確かめ、決まった形にそろえる。知らない名前はエラーにする（書き間違いで項目が効かなくなるのを防ぐ）。
@@ -113,18 +116,18 @@ export function validateRules(raw) {
 
   // パターンの書き間違いも、ここでまとめて見つける
   for (const rule of approval) {
-    rule.paths.forEach((pattern) => globToRegExp(pattern));
-    rule.majorBump.forEach((pattern) => globToRegExp(pattern, { path: false }));
+    rule.paths.forEach((pattern) => compileGlob(pattern));
+    rule.majorBump.forEach((pattern) => compileGlob(pattern, { path: false }));
   }
   Object.values(reviewers).forEach((patterns) =>
-    patterns.forEach((pattern) => globToRegExp(pattern)),
+    patterns.forEach((pattern) => compileGlob(pattern)),
   );
 
   return { approval, reviewers };
 }
 
 /**
- * パスのパターンを正規表現にする。パスはリポジトリの一番上から書く。
+ * パスのパターンを、パスに当てられる形（test を持つもの）にする。パスはリポジトリの一番上から書く。
  * `*` は / をまたがない文字の並び、`**` は / をまたぐ文字の並び、`?` は / でない 1 文字。
  * `**\/` はフォルダいくつ分でもよい（0 個も含む）。/ で終わるパターンは、そのフォルダの下のすべて。
  * ワイルドカードも終わりの / もないパスのパターンは、そのパスそのものと、同じ名前のフォルダの下のすべてに当てる
@@ -133,7 +136,7 @@ export function validateRules(raw) {
  * @param {string} pattern
  * @param {{path?: boolean}} [options] path が false なら部品の名前のパターン（フォルダの下には広げない）
  */
-export function globToRegExp(pattern, { path = true } = {}) {
+export function compileGlob(pattern, { path = true } = {}) {
   if (
     pattern.startsWith("/") ||
     pattern.startsWith("./") ||
@@ -150,31 +153,79 @@ export function globToRegExp(pattern, { path = true } = {}) {
   }
   const plainPath = path && !pattern.endsWith("/") && !/[*?]/.test(pattern);
   const source = pattern.endsWith("/") ? `${pattern}**` : pattern;
-  let regex = "";
+  const tokens = [];
   for (let i = 0; i < source.length; i += 1) {
     const ch = source[i];
     if (ch === "*" && source[i + 1] === "*") {
       if (source[i + 2] === "/") {
-        regex += "(?:.*/)?";
+        tokens.push({ type: "dirs" });
         i += 2;
       } else {
-        regex += ".*";
+        tokens.push({ type: "any" });
         i += 1;
       }
     } else if (ch === "*") {
-      regex += "[^/]*";
+      tokens.push({ type: "star" });
     } else if (ch === "?") {
-      regex += "[^/]";
+      tokens.push({ type: "one" });
     } else {
-      regex += ch.replace(/[.+^${}()|[\]]/g, "\\$&");
+      tokens.push({ type: "char", ch });
     }
   }
-  return new RegExp(plainPath ? `^${regex}(?:/.*)?$` : `^${regex}$`);
+  return { test: (text) => matchTokens(tokens, String(text), plainPath) };
+}
+
+/**
+ * パターンの部品を、文字の位置の集まりを前に送る形で当てる。正規表現と違って後戻りしないので、
+ * 守られていないブランチの一覧に * の多いパターンがあっても、パターンの長さとパスの長さの積の手間で終わる
+ */
+function matchTokens(tokens, text, plainPath) {
+  const n = text.length;
+  let reach = new Uint8Array(n + 1);
+  reach[0] = 1;
+  for (const token of tokens) {
+    const next = new Uint8Array(n + 1);
+    let open = false;
+    for (let i = 0; i <= n; i += 1) {
+      switch (token.type) {
+        case "char":
+          if (reach[i] && i < n && text[i] === token.ch) next[i + 1] = 1;
+          break;
+        case "one":
+          if (reach[i] && i < n && text[i] !== "/") next[i + 1] = 1;
+          break;
+        case "star":
+          // / をまたがない文字の並び
+          if (reach[i]) open = true;
+          if (open) next[i] = 1;
+          if (i < n && text[i] === "/") open = false;
+          break;
+        case "any":
+          // / をまたぐ文字の並び
+          if (reach[i]) open = true;
+          if (open) next[i] = 1;
+          break;
+        default:
+          // dirs（**/）: 空か、/ で終わる文字の並び
+          if (open && i > 0 && text[i - 1] === "/") next[i] = 1;
+          if (reach[i]) {
+            next[i] = 1;
+            open = true;
+          }
+      }
+    }
+    reach = next;
+  }
+  if (reach[n]) {
+    return true;
+  }
+  // ワイルドカードも終わりの / もないパスのパターンは、同じ名前のフォルダの下にも当てる
+  return plainPath && reach.some((hit, i) => hit === 1 && text[i] === "/");
 }
 
 /** パスの並びのうち、パターンのどれかに当たるものを、当たったパターンと一緒に返す */
 export function matchPaths(paths, patterns) {
-  const compiled = patterns.map((pattern) => [pattern, globToRegExp(pattern)]);
+  const compiled = patterns.map((pattern) => [pattern, compileGlob(pattern)]);
   const hits = [];
   for (const path of paths) {
     const found = compiled.find(([, regex]) => regex.test(path));
@@ -198,7 +249,7 @@ export function findMajorBumps(files, patterns) {
     return [];
   }
   const compiled = patterns.map((pattern) =>
-    globToRegExp(pattern, { path: false }),
+    compileGlob(pattern, { path: false }),
   );
   const matchesName = (name) => compiled.some((regex) => regex.test(name));
   const hits = [];
@@ -552,9 +603,16 @@ function readRules(api, base, ref, label) {
     { raw: true },
   );
   if (text === null) {
-    throw new JudgeError(`${label} に ${RULES_PATH} がない`);
+    throw new RulesUnusableError(`${label} に ${RULES_PATH} がない`);
   }
-  return validateRules(parseYamlSubset(text));
+  try {
+    return validateRules(parseYamlSubset(text));
+  } catch (error) {
+    // 読み取りの段のエラーは、型を問わず（スタックのあふれなども）「読めない形」にする
+    throw new RulesUnusableError(
+      `${label} の ${RULES_PATH} を読めない: ${error.message}`,
+    );
+  }
 }
 
 /**
@@ -577,37 +635,30 @@ export function run(repository, prNumber, { api = ghApi } = {}) {
   // base が既定のブランチなら base の一覧だけを読み、なければ判定しない。
   // 既定のブランチでないときは、守られている既定のブランチの一覧を必ず読み、base の一覧は読めれば足す。
   // base の一覧を消したり壊したりして、機械の判定ごと外せないようにするため
-  const lists =
-    pr.base.ref === defaultBranch
-      ? [
-          {
-            ref: baseSha,
-            label: `base の ${baseSha.slice(0, 7)}`,
-            required: true,
-          },
-        ]
+  const onDefault = pr.base.ref === defaultBranch;
+  const lists = [
+    {
+      ref: baseSha,
+      label: `base の ${baseSha.slice(0, 7)}`,
+      required: onDefault,
+    },
+    ...(onDefault
+      ? []
       : [
-          {
-            ref: baseSha,
-            label: `base の ${baseSha.slice(0, 7)}`,
-            required: false,
-          },
           {
             ref: defaultBranch,
             label: `既定のブランチ ${quoteData(defaultBranch)}`,
             required: true,
           },
-        ];
+        ]),
+  ];
   const used = [];
   const skipped = [];
   for (const { ref, label, required } of lists) {
     try {
       used.push({ label, rules: readRules(api, base, ref, label) });
     } catch (error) {
-      if (
-        required ||
-        !(error instanceof JudgeError || error instanceof YamlSubsetError)
-      ) {
+      if (required || !(error instanceof RulesUnusableError)) {
         throw error;
       }
       skipped.push(`${label}（${quoteData(error.message)}）`);
