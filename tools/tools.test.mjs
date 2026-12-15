@@ -94,6 +94,8 @@ function prWorld({
   reviews = [aiReview(HEAD, "マージ可")],
   checkRuns = [{ name: "test", status: "completed", conclusion: "success" }],
   statuses = [],
+  files = [{ filename: "tools/x.mjs" }],
+  changedFiles = files.length,
   mergeable = true,
   state = "open",
   draft = false,
@@ -110,7 +112,9 @@ function prWorld({
       body,
       head: { sha: HEAD },
       mergeable,
+      changed_files: changedFiles,
     },
+    "GET repos/o/r/pulls/5/files": files,
     [`GET repos/o/r/commits/${HEAD}/check-runs`]: { check_runs: checkRuns },
     [`GET repos/o/r/commits/${HEAD}/status`]: { statuses },
     "GET repos/o/r/pulls/5/ccr/review_threads": [
@@ -271,11 +275,20 @@ describe("lib/pr", () => {
     const pending = aiReview(HEAD, "マージ可", "要らない", {
       state: "PENDING",
     });
+    const otherApp = aiReview(HEAD, "マージ可", "要らない", {
+      user: { login: "other-app[bot]", type: "Bot" },
+    });
+    const notHeading = {
+      ...aiReview(HEAD, "マージ可"),
+      body: "途中\n\n## レビュー結果\n\nマージ可\n\n- SilMo さんの OK: 要らない\n",
+    };
     const real = aiReview("real000", "マージ不可");
     const review = latestAiReview([
       real,
       fake,
       sameNameUser,
+      otherApp,
+      notHeading,
       dismissed,
       pending,
     ]);
@@ -719,6 +732,13 @@ describe("merge-pr", () => {
           }),
         ],
       }),
+      prWorld({
+        reviews: [
+          aiReview(HEAD, "マージ可", "要らない", {
+            user: { login: "other-app[bot]", type: "Bot" },
+          }),
+        ],
+      }),
     ]) {
       const { api, calls } = fakeGitHub(world);
       assert.equal(mergePr(["--pr", "5"], deps(api)), EXIT_NOT_READY);
@@ -774,6 +794,41 @@ describe("merge-pr", () => {
       put.body.commit_message,
       /\n\nSilMo さんの OK: 受け入れてよい$/,
     );
+  });
+
+  it("ワークフローを変える PR と、変わったファイルを読みきれない PR は、AI レビューが要らないと言っても --ok が要る", () => {
+    for (const [world, why] of [
+      [
+        prWorld({ files: [{ filename: ".github/workflows/fake.yml" }] }),
+        /ワークフローを変える（\.github\/workflows\/fake\.yml）/,
+      ],
+      [
+        prWorld({
+          files: [
+            {
+              filename: "docs/x.yml",
+              previous_filename: ".github/actions/a/action.yml",
+            },
+          ],
+        }),
+        /\.github\/actions\/a\/action\.yml/,
+      ],
+      [prWorld({ changedFiles: 3001 }), /読みきれず/],
+    ]) {
+      const { api, calls } = fakeGitHub(world);
+      const d = deps(api);
+      assert.equal(mergePr(["--pr", "5"], d), EXIT_NOT_READY);
+      assert.match(d.output(), /✗ OK が要る変更/);
+      assert.match(d.output(), why);
+      assert.ok(!merged(calls));
+    }
+    const { api: failing } = fakeGitHub({
+      ...prWorld(),
+      "GET repos/o/r/pulls/5/files": () => {
+        throw new ToolError("x", { status: 502 });
+      },
+    });
+    assert.equal(mergePr(["--pr", "5"], deps(failing)), EXIT_NOT_READY);
   });
 
   it("--ok が空白だけなら、OK がないとしてマージしない", () => {

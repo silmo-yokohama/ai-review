@@ -11,6 +11,8 @@ export const REVIEW_AUTHOR = "github-actions[bot]";
 export const REVIEW_OK_LABEL = "SilMo さんの OK:";
 const OK_HEADING = "SilMo さんの OK";
 const ACCEPTED_HEADING = "受け入れる警告";
+// PR の中から GITHUB_TOKEN で動くものを変えられる場所。ここを変える PR は、AI レビューの書き手の名前を信じきれない
+export const WORKFLOW_PATHS = [".github/workflows/", ".github/actions/"];
 // 検査の結果のうち、合格として扱うもの
 const PASSING = new Set(["success", "neutral", "skipped"]);
 
@@ -34,6 +36,19 @@ export function section(body, heading) {
 }
 
 /**
+ * 1 行の Markdown の飾りを外す。前後の空白、行頭の箇条書きの記号、太字（** と __）。
+ * 本文の欄と AI レビューの行を、同じ決まりで読むため。
+ * @param {string} line
+ */
+export function plainLine(line) {
+  return String(line)
+    .trim()
+    .replace(/^[-*]\s+/, "")
+    .replace(/\*\*|__/g, "")
+    .trim();
+}
+
+/**
  * 文の頭の語だけで、OK が要るかを読む。「要る」「要ります」なら true、「要らない」「要りません」なら false、
  * どちらでもなければ null。後ろに続く理由の文（「OK が要る変更には当たらない」など）は読まない。
  * 頭の箇条書きの記号、太字、ひな形の「要る／要らない:」は飛ばす。
@@ -41,11 +56,8 @@ export function section(body, heading) {
  * @returns {boolean | null}
  */
 export function readOkWord(text) {
-  const head = String(text)
-    .trim()
-    .replace(/^[-*]\s+/, "")
+  const head = plainLine(text)
     .replace(/^要る／要らない\s*[:：]\s*/, "")
-    .replace(/^\*\*|^__/, "")
     .trim();
   if (/^(要らない|要りません)/.test(head)) {
     return false;
@@ -118,12 +130,7 @@ export function latestAiReview(reviews) {
       .find((line) => line !== "") ?? "";
   const okLine = body
     .split("\n")
-    .map((line) =>
-      line
-        .trim()
-        .replace(/^[-*]\s+/, "")
-        .replaceAll("**", ""),
-    )
+    .map(plainLine)
     .find((line) => line.startsWith(REVIEW_OK_LABEL));
   const okRequired =
     okLine === undefined
@@ -203,8 +210,20 @@ export function evaluate(api, repo, number, { ok } = {}) {
         : review.okRequired === null
           ? "。AI レビューの OK の行を読めないので要るとした"
           : "";
+  // AI レビューの書き手は名前でしか見分けられず、PR がワークフローを足したり変えたりすれば同じ名前で出せる。
+  // そういう PR は、AI レビューが何と言っても要るとする
+  const workflows = changedWorkflows(api, repo, number, pr.changed_files);
+  const workflowOk =
+    workflows === null
+      ? "。変わったファイルを読みきれず、ワークフローを変えていないと確かめられないので要るとした"
+      : workflows.length > 0
+        ? `。ワークフローを変える（${workflows.slice(0, 3).join("、")}${workflows.length > 3 ? ` ほか ${workflows.length - 3} 件` : ""}）ので要るとした`
+        : "";
   const okRequired =
-    okBody.required || (review !== null && review.okRequired !== false);
+    okBody.required ||
+    (review !== null && review.okRequired !== false) ||
+    workflows === null ||
+    workflows.length > 0;
   const accepted = acceptedWarnings(pr.body);
   // --ok が要るのは、OK が要る PR と、受け入れる警告がある PR。マージの道具もこの値を使う
   const okNeeded = okRequired || accepted !== null;
@@ -254,7 +273,7 @@ export function evaluate(api, repo, number, { ok } = {}) {
     {
       name: "OK が要る変更は、SilMo さんがマージに OK を出している",
       met: !okRequired || hasOk,
-      detail: `${okRequired ? "要る" : "要らない"}（${okBody.reason}${reviewOk}）${okRequired ? (hasOk ? "。--ok あり" : "。--ok がない") : ""}`,
+      detail: `${okRequired ? "要る" : "要らない"}（${okBody.reason}${reviewOk}${workflowOk}）${okRequired ? (hasOk ? "。--ok あり" : "。--ok がない") : ""}`,
     },
     {
       name: "GitHub の上で、ぶつかりなくマージできる",
@@ -278,6 +297,39 @@ export function evaluate(api, repo, number, { ok } = {}) {
     ok: okNeeded && hasOk ? ok.trim() : null,
     conditions,
   };
+}
+
+/**
+ * PR が変えた、GITHUB_TOKEN で動くもの（WORKFLOW_PATHS の下）のファイルを返す。名前を変えたものは前の名前も見る。
+ * 読みきれないとき（GitHub が全部を返さない、読む途中で失敗した）は null（確かめられないので、呼ぶ側は要るとする）。
+ * @param {Function} api
+ * @param {string} repo
+ * @param {number} number
+ * @param {number} [expected] PR が言う変わったファイルの数
+ * @returns {string[] | null}
+ */
+export function changedWorkflows(api, repo, number, expected) {
+  let files;
+  try {
+    files = fetchAll(api, `repos/${repo}/pulls/${number}/files`, {
+      maxPages: 30,
+    });
+  } catch (error) {
+    if (error instanceof ToolError) {
+      return null;
+    }
+    throw error;
+  }
+  if (typeof expected === "number" && files.length < expected) {
+    return null;
+  }
+  return files
+    .flatMap((file) => [file.filename, file.previous_filename])
+    .filter(
+      (name) =>
+        typeof name === "string" &&
+        WORKFLOW_PATHS.some((prefix) => name.startsWith(prefix)),
+    );
 }
 
 /** コミットの check run を全部読む。この道は並びでなく { check_runs } の形で返る */
