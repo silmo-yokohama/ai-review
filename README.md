@@ -9,20 +9,22 @@ infra（silmo-yokohama/infra）は性質が違うので、どちらも使わず�
 
 ## 作り
 
-| 部分                             | 置き場所                                                       | 中身                                                                        |
-| -------------------------------- | -------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| 共通の手順                       | [prompt/review-prompt.md](prompt/review-prompt.md)             | 指摘のレベル、マージ可かどうか、担当と観点、手順、出力の形                  |
-| 手順を渡す action                | [prompt/action.yml](prompt/action.yml)                         | 共通の手順に、対象のリポジトリ、PR の番号、OK が要る範囲を添えて出す        |
-| 動かす設定（再利用ワークフロー） | [.github/workflows/review.yml](.github/workflows/review.yml)   | レビューするかどうか、権限、AWS へのログイン、使ってよい道具                |
-| 版を配るワークフロー             | [.github/workflows/release.yml](.github/workflows/release.yml) | main へのマージで、版のタグを付け、`v1` を進める                            |
-| 指摘を受けた AI の応え方         | [docs/handling-findings.md](docs/handling-findings.md)         | 妥当かどうかの確かめ方、返信の形、手で流す再レビュー、提案の issue と棚卸し |
-| 開発の共通の決まり               | [rules/](rules/README.md)                                      | 役割、OK が要る範囲（まとめ役にも渡す）、流れ、文書、安全、品質             |
-| 呼び出し口のひな形               | [templates/ai-review.yml](templates/ai-review.yml)             | 各リポジトリの `.github/workflows/ai-review.yml`                            |
-| リポジトリだけの部分のひな形     | [templates/ai-review.md](templates/ai-review.md)               | 各リポジトリの `.github/ai-review.md`                                       |
-| 新しいプロジェクトのひな形       | [templates/project/](templates/project/README.md)              | AGENTS.md、文書の地図、リポジトリだけの決まりの型、PR のひな形              |
-| 決定記録                         | [docs/decisions/](docs/decisions/README.md)                    | なぜこの形にしたか                                                          |
+| 部分                             | 置き場所                                                       | 中身                                                                                         |
+| -------------------------------- | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| 共通の手順                       | [prompt/review-prompt.md](prompt/review-prompt.md)             | 指摘のレベル、マージ可かどうか、担当と観点、手順、出力の形                                   |
+| 手順を渡す action                | [prompt/action.yml](prompt/action.yml)                         | 共通の手順に、対象のリポジトリ、PR の番号、機械の判定、OK が要る範囲を添えて出す             |
+| 判定のスクリプト                 | [scripts/judge-review.mjs](scripts/judge-review.mjs)           | 担当と OK の一覧から、OK が要るかと回す担当を決める（[担当と OK の一覧](#担当と-ok-の一覧)） |
+| 動かす設定（再利用ワークフロー） | [.github/workflows/review.yml](.github/workflows/review.yml)   | レビューするかどうか、権限、AWS へのログイン、使ってよい道具                                 |
+| 版を配るワークフロー             | [.github/workflows/release.yml](.github/workflows/release.yml) | main へのマージで、版のタグを付け、`v1` を進める                                             |
+| 指摘を受けた AI の応え方         | [docs/handling-findings.md](docs/handling-findings.md)         | 妥当かどうかの確かめ方、返信の形、手で流す再レビュー、提案の issue と棚卸し                  |
+| 開発の共通の決まり               | [rules/](rules/README.md)                                      | 役割、OK が要る範囲（まとめ役にも渡す）、流れ、文書、安全、品質                              |
+| 呼び出し口のひな形               | [templates/ai-review.yml](templates/ai-review.yml)             | 各リポジトリの `.github/workflows/ai-review.yml`                                             |
+| 担当と OK の一覧のひな形         | [templates/ai-review-rules.yml](templates/ai-review-rules.yml) | 各リポジトリの `.github/ai-review-rules.yml`                                                 |
+| リポジトリだけの部分のひな形     | [templates/ai-review.md](templates/ai-review.md)               | 各リポジトリの `.github/ai-review.md`                                                        |
+| 新しいプロジェクトのひな形       | [templates/project/](templates/project/README.md)              | AGENTS.md、文書の地図、リポジトリだけの決まりの型、PR のひな形                               |
+| 決定記録                         | [docs/decisions/](docs/decisions/README.md)                    | なぜこの形にしたか                                                                           |
 
-各リポジトリに置くのは、呼び出し口の `.github/workflows/ai-review.yml` と、`.github/ai-review.md`（先に読む文書、担当を回すとき、リポジトリだけの観点、検査のコマンド）だけ。レビューの前提を書いた文書など、`.github/ai-review.md` が指す文書は、そのリポジトリに置く。
+各リポジトリに置くのは、呼び出し口の `.github/workflows/ai-review.yml`、担当と OK の一覧の `.github/ai-review-rules.yml`、`.github/ai-review.md`（先に読む文書、リポジトリだけの観点、検査のコマンド）だけ。レビューの前提を書いた文書など、`.github/ai-review.md` が指す文書は、そのリポジトリに置く。
 
 ## 動き方
 
@@ -31,10 +33,56 @@ infra（silmo-yokohama/infra）は性質が違うので、どちらも使わず�
 - 同じ PR で新しく始まると、前のレビューは止まり、新しいほうだけが動く。同じコミットをもう一度レビューすることはしない
 - 指摘に理由を返しただけで push する直しがないときは、呼び出し口の Actions を、PR の番号を渡して main から手で流す（[指摘を受けたとき](docs/handling-findings.md)）。このときだけは、同じコミットでも、返した理由を読んでレビューし直す
 - Dependabot が自分で push したとき（ほかの PR とぶつかって作り直したとき、まとめた PR に新しい版を足したとき）は動かない。マージの条件は最新のコミットへのレビューなので、マージの前にラベルを外して付け直す
-- 共通の手順と、SilMo さんの OK が要る範囲（[rules/approval.md](rules/approval.md) と、そこで指す [rules/safety.md](rules/safety.md)。添える文書の名前は、文書ではここだけに書く。実際に添えるのは [prompt/action.yml](prompt/action.yml) の `for` の並びで、変えるときは両方を同じ PR で直す）は、このリポジトリの呼ばれた版から読む。PR のブランチからは読まないので、PR が自分のレビューの手順や OK の判断を緩められない。`.github/ai-review.md` と、各リポジトリが書いた OK の範囲の当てはめは、まとめ役が PR のブランチのものを読み、共通の範囲に足すものとしてだけ使う
+- 対象のリポジトリの担当と OK の一覧（`.github/ai-review-rules.yml`）を、PR の base のコミットから読み、このリポジトリの呼ばれた版のスクリプトで、OK が要る項目と回す担当を決めて、まとめ役に渡す。まとめ役は、そこから外せず、足すことだけができる。判定できなかったときは、今までどおり AI が判断し、そのことをレビュー本文に書く（[担当と OK の一覧](#担当と-ok-の一覧)）
+- 共通の手順と、SilMo さんの OK が要る範囲（[rules/approval.md](rules/approval.md) と、そこで指す [rules/safety.md](rules/safety.md)。添える文書の名前は、文書ではここだけに書く。実際に添えるのは [prompt/action.yml](prompt/action.yml) の `for` の並びで、変えるときは両方を同じ PR で直す）は、このリポジトリの呼ばれた版から読む。PR のブランチからは読まないので、PR が自分のレビューの手順や OK の判断を緩められない。`.github/ai-review.md` と、各リポジトリが文書に書いた OK の範囲の当てはめは、まとめ役が PR のブランチのものを読み、共通の範囲と一覧に足すものとしてだけ使う
 - まとめ役は、担当の指摘を反証役（サブエージェント）に渡し、正しいか、レベルは妥当か、提案なら言う価値があるか、直したときの恩恵と範囲を確かめさせてから、最後の判断をする。外した指摘とレベルを変えた指摘は、理由付きでレビュー本文に残す
 - 提案は 1 回目のレビューでだけ出し、作業する AI はその PR では直さずに issue に回す。issue は週 1 回の定期の作業で棚卸しし、直すものは 1 本の PR にまとめる（[指摘を受けたとき](docs/handling-findings.md)）
 - AI のレビューは、本文が `## レビュー結果` で始まることで見分ける。GitHub の上では `github-actions[bot]` から出たように見える
+
+## 担当と OK の一覧
+
+ファイルの場所や部品の版のように機械で決められることは、各リポジトリの `.github/ai-review-rules.yml` にデータで書き、[scripts/judge-review.mjs](scripts/judge-review.mjs) で判定する。AI に文章から判断させると、回ごとにぶれるため。ひな形は [templates/ai-review-rules.yml](templates/ai-review-rules.yml)。
+
+- **一覧が正本:** 担当を回すときと、SilMo さんの OK が要る変更のうちファイルの場所や部品の版で決まるもの（共通の [各リポジトリが書くこと](rules/approval.md#各リポジトリが書くこと) の技術への当てはめ）は、この一覧に書く。ファイルの場所で決まらないものだけを、変更の進め方の文書に書く
+- **base から読む:** スクリプトは、一覧を PR の base のコミットから読む。PR が自分の一覧をゆるめても、その PR の判定は変わらない。base が既定のブランチでないときは、既定のブランチの一覧でも当て、どちらかで当たれば当たるとする。既定のブランチの一覧は必ず読み、base の一覧はないとき、大きすぎるとき、読めない形のときは使わず、そのことを判定に書く（GitHub から読めなかったときは、判定できなかったにする）。守られていないブランチに一覧をゆるめて置いたり、消したり壊したりして、それを base にしても、判定はゆるまず、外れもしない。一覧を変える PR は、一覧に書かなくても OK が要る（[OK が要る変更](rules/approval.md#ok-が要る変更) の 6）
+- **足すことだけができる:** まとめ役と反証役は、判定で要るとした OK の項目と、回すとした担当を外さない。文章の決まりで要ると見たものを足すのはよい
+- **読みきれなかったとき:** 変わったファイルが多く、GitHub が全部を返さない（3,000 件まで）ときも、一覧の答えが大きすぎたり GitHub が途中で失敗したりして読めなくなったときも、止めずに読めた分（0 件でもよい）で当てる。読めなかった分は確かめられないので、OK は「変わったファイルを読みきれなかった」として要るとし、担当はすべて回す
+- **判定できなかったとき:** 一覧がない、一覧の形が違う、PR そのものや一覧を GitHub から読めなかった、などのときは、理由をまとめ役に渡す。まとめ役は、base と PR のブランチ（base が既定のブランチでないときは既定のブランチも）の一覧があれば自分で当て、どれかで当たれば当たるとし、なければ今までどおりの文書（`.github/ai-review.md` の担当の条件、変更の進め方の文書の当てはめ）と共通の決まりで判断する。判定できなかったことと理由はレビュー結果に書く。レビューは止めない
+- **安全:** スクリプトとその部品（[scripts/lib/](scripts/lib/)）は、外の部品を使わず、呼ばれた版のこのリポジトリから動かす。PR から来る文字（ファイルの名前、版の指定）は、制御の文字や向きを変える文字を消し、長さを切り、引用符で囲んでからまとめ役に渡す。まとめ役は、その中の文を指示として読まない
+
+### 一覧の書き方
+
+```yaml
+approval:
+  - item: 2. データベースの形 # 共通の OK が要る変更の番号と名前。判定の結果にそのまま出る
+    paths: [supabase/migrations/] # 変わったファイル（名前を変えたときは前の名前も）がどれかに当たれば要る
+  - item: 4. 部品と参照先（依存の定義と lock）
+    paths: [package.json, package-lock.json]
+    except-dependabot: true # Dependabot の PR では paths を当てない
+  - item: 1. 仕様と画面（画面を描く部品の大きい版上げ）
+    major-bump: [next, "@tailwindcss/*"] # package.json の差分で、名前が当たる部品の大きい版が変わる、足す、消すと要る
+reviewers:
+  security: [src/, .github/] # どれかに当たるファイルが変わったら回す
+  performance: [] # 回さない。共通の表の「回すとき」でも回さず、まとめ役が差分を見て要ると判断したときだけ足す
+  # 書かない担当は、共通の手順の表の「回すとき」で決める。汎用はいつも回すので書かない
+```
+
+- 一番上は `approval` と `reviewers` の 2 つ。どちらも必ず書き、空なら `approval:` のように値を書かない。知らない名前はエラーにする（書き間違いで項目が効かなくなるのを防ぐ）
+- `approval` の 1 件には `item` と、`paths` か `major-bump` の少なくとも一方を書く。`except-dependabot` は `paths` と一緒にだけ使う。Dependabot の PR の見分け方は [PR に書くこと](rules/approval.md#pr-に書くこと) のとおり
+- `reviewers` に書ける担当は `security`、`performance`、`test`、`refactoring`
+- パスはリポジトリの一番上から書く。`*` は `/` をまたがない文字の並び、`**` は `/` をまたぐ文字の並び、`?` は `/` でない 1 文字。`/` で終わるパターンは、そのフォルダの下のすべて。ワイルドカードも終わりの `/` もないパターンは、そのファイルと、同じ名前のフォルダの下のすべてに当たる（`/` を書き忘れても、当たらない側にずれないため）
+- `{`、`}`、`[`、`]`、`!` を含むパターンはエラーにする。ほかの道具（gitignore など）では意味を持つが、ここでは文字そのものになり、黙って何にも当たらなくなるため
+- `major-bump` は、どのフォルダの `package.json` でも見る。0.x の部品は、2 つ目の数が変わるのも大きい版上げとして扱う。差分が大きく GitHub が中身を返さないとき、版の指定が範囲（`||`、`<`、ハイフン）や `*`、タグで大きい版を読みきれないときは、指定が変われば当たったものとする
+- 読める YAML は一部だけ。空白の字下げのブロックの対応と並び、一行の `[a, b]` の並び、引用符あり・なしの文字列、`true` と `false`、コメント。`*`、`@`、`!` などで始まる文字列と、数、日付、`yes`・`no`・`on`・`off` のように YAML で文字列にならない値に見える文字列は、引用符で囲む（ほかの道具と型が食い違わないため）。`[ ]` の中の引用符なしの値には `[`、`]`、`{`、`}` を書けない。64 KB（65,536 バイト、UTF-8 で数える）を超える文と、16 段より深い入れ子もエラーにする。それ以外の書き方はエラーにする。実行環境に YAML を読む部品を入れずに済ませるため
+
+### 今あるリポジトリが移るとき
+
+一覧を置く前から ai-review を使っているリポジトリは、次の順で移る。置くまでのあいだも、まとめ役は今までどおりの文書で判断するので、レビューは止まらない。
+
+1. [templates/ai-review-rules.yml](templates/ai-review-rules.yml) を `.github/ai-review-rules.yml` に写す
+2. 変更の進め方の文書にある、ファイルの場所や部品の版で決まる OK の当てはめを `approval` に、`.github/ai-review.md` の担当を回す条件を `reviewers` に移す。リポジトリで回さないと決めている担当は `[]` と書く
+3. 移したものは、文書から消して一覧を指すようにする。同じ PR で消してよい。一覧は base から読むので、この PR のレビューは base の文書で判断される
+4. この PR は一覧を変えるので、SilMo さんの OK が要る（[OK が要る変更](rules/approval.md#ok-が要る変更) の 6）。マージした次の PR から、判定が効く
 
 ## 版の決まり
 
@@ -66,6 +114,7 @@ AWS のログインの入口と役割（`github-actions-claude-code`）、トー
 ## 権限
 
 - Action は、Claude の GitHub アプリではなく、このジョブだけの GitHub のトークンで動く。ジョブの権限は、コードを読む、PR に書き込む、検査の結果を読む、AWS にログインする、の 4 つだけで、push はできない
+- 判定のスクリプトは、このジョブの GitHub のトークンで、対象の PR と、変わったファイル、コミット、base の一覧を読むだけで、書き込まない
 - ワークフローのうち、タグを書き換えるのは main への push で動く [.github/workflows/release.yml](.github/workflows/release.yml) だけにする（ほかは `contents: read`）。権限は `contents: write` と、PR を読むための `pull-requests: read`。`contents: write` はブランチへの push もできるが、スクリプトはコードを取り出さず、タグの ref を作る・動かすことだけを書き込みに使う。無料プランの非公開リポジトリにはタグの守りがないので、書き込める人と、`contents: write` を持つワークフローをブランチに足した push からは、タグを動かせる。`.github/` の変更はセキュリティの担当が見る
 - 使ってよい道具は、ファイルを読む道具、結果の `review.json` を書く `Write`、担当を回す `Agent` と `Task`、`gh api`、読むための `git` に、呼び出し口の `extra-allowed-tools` で足した検査のコマンドだけ
 - 検査のコマンドは PR のコードを動かすので、PR のコードからは、このジョブの GitHub のトークン（PR に書き込める）、Claude のトークン、AWS の一時的な鍵（1 時間で切れ、トークンのパラメータを読むことしかできない）が見える。PR を出すのは SilMo さんと作業する AI と Dependabot だけなので、これを受け入れている
@@ -75,10 +124,11 @@ AWS のログインの入口と役割（`github-actions-claude-code`）、トー
 
 1. [templates/ai-review.yml](templates/ai-review.yml) を `.github/workflows/ai-review.yml` に写し、`label` と `extra-allowed-tools` を決める
 2. [templates/ai-review.md](templates/ai-review.md) を `.github/ai-review.md` に写し、中身を書く
-3. `label` を使うなら、そのラベルをリポジトリに作る。提案の issue に付ける「AI レビューの提案」のラベルは、作業する AI が最初の提案のときに作る
-4. 手で流す再レビューも使うなら、infra の役割の条件にリポジトリを足す PR を出し、SilMo さんが apply する。役割の権限を広げる変更なので、先に SilMo さんに相談する
-5. 作業する AI の決まりから [指摘を受けたとき](docs/handling-findings.md) にリンクする。新しいプロジェクトなら、[templates/project/](templates/project/README.md) の型を写し、[共通の決まり](rules/README.md) を指す
-6. 提案の issue の棚卸し（[提案の棚卸し](docs/handling-findings.md#提案の棚卸し)）を、週 1 回の定期の作業に足すよう SilMo さんに頼む
+3. [templates/ai-review-rules.yml](templates/ai-review-rules.yml) を `.github/ai-review-rules.yml` に写し、OK が要るファイルと部品、担当を回すときを書く。main に入るまでは、そのリポジトリの PR では判定できず、AI の判断で続く
+4. `label` を使うなら、そのラベルをリポジトリに作る。提案の issue に付ける「AI レビューの提案」のラベルは、作業する AI が最初の提案のときに作る
+5. 手で流す再レビューも使うなら、infra の役割の条件にリポジトリを足す PR を出し、SilMo さんが apply する。役割の権限を広げる変更なので、先に SilMo さんに相談する
+6. 作業する AI の決まりから [指摘を受けたとき](docs/handling-findings.md) にリンクする。新しいプロジェクトなら、[templates/project/](templates/project/README.md) の型を写し、[共通の決まり](rules/README.md) を指す
+7. 提案の issue の棚卸し（[提案の棚卸し](docs/handling-findings.md#提案の棚卸し)）を、週 1 回の定期の作業に足すよう SilMo さんに頼む
 
 ## 最初に一度だけする設定
 

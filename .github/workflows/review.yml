@@ -84,7 +84,8 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
-      # 共通の手順は、このリポジトリの同じ版から読む。PR のブランチからは読まないので、PR が自分のレビューの手順を緩められない。
+      # 共通の手順と判定のスクリプトは、このリポジトリの同じ版から読む。PR のブランチからは読まないので、PR が自分のレビューの手順を緩められない。
+      # 担当と OK の一覧は、PR の base のコミットのものを読む（README.md の担当と OK の一覧）。
       # 版を上げるときは、このタグも合わせて上げる（README.md の版の決まり）
       - name: レビューの手順を読む
         id: prompt
@@ -93,6 +94,7 @@ jobs:
           repository: ${{ github.repository }}
           pr-number: ${{ github.event.pull_request.number || github.event.inputs.pr_number }}
           manual: ${{ github.event_name == 'workflow_dispatch' }}
+          token: ${{ github.token }}
 
       # GitHub 以外の作者の Action は、付け替えられるタグではなくコミットで固定する
       - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2

@@ -1,0 +1,12 @@
+# 仕様: README.md#担当と-ok-の一覧
+# AI レビューの担当と、SilMo さんの OK が要る変更の一覧（ai-review）。
+# AI レビューは、PR の base のコミットのこの一覧で判定し、まとめ役はそこに足すことだけができる。
+approval:
+  # このリポジトリを変える PR は、すべての開発リポジトリに効くので、どれも OK を待つ（rules/approval.md）
+  - item: ai-review を変える PR
+    paths: ["**"]
+reviewers:
+  security: [.github/, prompt/, scripts/, templates/, rules/]
+  performance: []
+  test: [scripts/]
+  refactoring: [.github/, prompt/action.yml, scripts/]

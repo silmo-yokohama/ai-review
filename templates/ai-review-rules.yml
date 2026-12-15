@@ -1,0 +1,29 @@
+# 仕様: https://github.com/silmo-yokohama/ai-review/blob/v1/README.md#担当と-ok-の一覧
+# AI レビューの担当と、SilMo さんの OK が要る変更のうちファイルの場所や部品の版で決まるものの一覧（{リポジトリの名前}）。
+# このファイルは .github/ai-review-rules.yml に置く。書き方は ai-review の README の「担当と OK の一覧」にある。
+# AI レビューは、PR の base のコミットのこの一覧で判定し、まとめ役はそこに足すことだけができる。
+# このファイルを変える PR は、ここに書かなくても OK が要る（共通の OK が要る変更の 6）。
+approval:
+  # item には、共通の OK が要る変更の番号と名前を書く。下は例なので、リポジトリに合わせて書き換える
+  - item: 1. 仕様と画面（画面を描く部品の大きい版上げ）
+    major-bump: [next, react, react-dom, tailwindcss, "@tailwindcss/*"]
+  - item: 2. データベースの形
+    paths: [supabase/migrations/]
+  - item: 4. 部品と参照先（依存の定義と lock、取り込みの設定）
+    paths: [package.json, package-lock.json, .npmrc]
+    # 部品の版上げは、Dependabot の PR なら OK が要らないので当てない。画面を描く部品の大きい版上げは、上の major-bump で当てる
+    except-dependabot: true
+  - item: 4. 部品と参照先（AI レビューの呼び出し先）、6. AI の裁量を広げる変更（AI レビューへの案内）
+    paths: [.github/workflows/ai-review.yml, .github/ai-review.md]
+  - item: 5. 安全を弱める変更（CI の設定と検査の決まり）
+    paths: [.github/workflows/, .gitleaks.toml, eslint.config.mjs]
+    # Dependabot の Actions の版上げは OK が要らないので当てない。AI レビューの呼び出し先は、上の項目で当てる
+    except-dependabot: true
+reviewers:
+  # 汎用はいつも回すので書かない。書いた担当は、どれかのパターンに当たるファイルが変わったら回す。
+  # [] は回さない（共通の手順の表の「回すとき」でも回さず、まとめ役が差分を見て要ると判断したときだけ足す）。
+  # 書かない担当は、共通の手順の表の「回すとき」で決める
+  security: [src/, .github/, package.json, package-lock.json]
+  performance: [src/]
+  test: ["src/**/*.ts"]
+  refactoring: ["src/**/*.ts"]
