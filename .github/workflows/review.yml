@@ -25,7 +25,12 @@ on:
 permissions: {}
 
 jobs:
-  review:
+  # 開発の共通の決まり（silmo-yokohama/dev-guideline）の全文を読むだけのジョブ。
+  # 中身をこのリポジトリのレビューで確かめられない非公開の action なので、AWS へのログイン（id-token）と
+  # PR への書き込みの権限を持つ review ジョブから切り離し、読む権限だけで動かす。
+  # 失敗すると review ジョブは動かない（決まりを読めないまま OK が要らないと見なさないため）。
+  # レビューするかどうかの条件はここに置き、review ジョブは needs で従う（このジョブが動かなければ review も動かない）
+  guideline:
     # 手で流すのは main からだけにする。間違えてほかのブランチから流したときの止め。
     # 手で流すと、選んだブランチの呼び出し元のワークフローがそのまま動くので、この if は守りの境目ではない。
     # ほかのブランチから手で流した実行にトークンを渡さないのは、infra の役割の条件（sub）のほう
@@ -36,6 +41,20 @@ jobs:
           && (inputs.label == '' || contains(github.event.pull_request.labels.*.name, inputs.label))
           && (github.event.action != 'labeled' || (inputs.label != '' && github.event.label.name == inputs.label))
           && !(github.event.action == 'synchronize' && github.actor == 'dependabot[bot]'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      text: ${{ steps.read.outputs.text }}
+    steps:
+      # コミットの SHA で固定し、版を注記する。dev-guideline の版を上げるときは、この SHA と注記を直す PR を出す（README.md の版の決まり）
+      - name: 開発の共通の決まりを読む
+        id: read
+        uses: silmo-yokohama/dev-guideline/review-input@72566e10c61ab0a3c0a1a5af7c8db460ec0a6ebf # v1.0.1
+
+  review:
+    needs: guideline
     concurrency:
       # 同じ PR で新しく動いたら、前のレビューを止めて新しいほうだけを回す。
       # レビューに使うラベル以外が付いたとき（Dependabot の dependencies など）と、Dependabot が自分で push したときと、
@@ -95,6 +114,7 @@ jobs:
           pr-number: ${{ github.event.pull_request.number || github.event.inputs.pr_number }}
           manual: ${{ github.event_name == 'workflow_dispatch' }}
           token: ${{ github.token }}
+          guideline: ${{ needs.guideline.outputs.text }}
 
       # GitHub 以外の作者の Action は、付け替えられるタグではなくコミットで固定する
       - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
@@ -134,6 +154,8 @@ jobs:
           allowed_bots: dependabot[bot]
           prompt: ${{ steps.prompt.outputs.text }}
           # モデルはサブスクで使えるものから選ぶ。変えるときは --model を書き換える
+          # 開発の共通の決まりの全文は、手順を渡す action が置いたフォルダにある。そこを読めるようにする
           claude_args: |
             --model opus
+            --add-dir "${{ steps.prompt.outputs.guideline-dir }}"
             --allowedTools "${{ steps.tools.outputs.list }}"

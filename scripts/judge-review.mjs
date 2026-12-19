@@ -25,10 +25,13 @@ export const ROLES = {
 };
 const GENERAL_ROLE = "汎用";
 
-// 一覧そのものを変える PR は、一覧に書かなくても OK が要る（rules/approval.md の 6）。
+// 一覧そのものを変える PR は、一覧に書かなくても OK が要る（dev-guideline の APV-06）。
 // リポジトリが一覧から消して、自分で外せないようにするため
 export const RULES_CHANGE_ITEM =
-  "6. AI の裁量を広げる変更（担当と OK の一覧を変える）";
+  "APV-06 AI の裁量を広げる変更（担当と OK の一覧を変える）";
+
+// 標準のルールの上書きに書く ID の形（dev-guideline の README の ID の決まり）
+const RULE_ID = /^[A-Z]+-\d{2}$/;
 
 // 変わったファイルを読みきれなかったときに足す項目
 export const INCOMPLETE_ITEM = "変わったファイルを読みきれなかった";
@@ -42,6 +45,7 @@ export const WORDS = {
   run: "回す担当",
   notRun: "一覧の条件に当たらない担当",
   undecided: "一覧に書いていない担当",
+  overrides: "標準の上書き",
 };
 
 // 理由に並べるファイルの数。多いとまとめ役への手順が長くなるため
@@ -68,7 +72,7 @@ export function validateRules(raw) {
   if (!isPlainObject(raw)) {
     throw new JudgeError("一覧の一番上が「名前: 値」の対応になっていない");
   }
-  checkKeys(raw, ["approval", "reviewers"], "一覧の一番上");
+  checkKeys(raw, ["approval", "reviewers", "overrides"], "一覧の一番上");
   for (const key of ["approval", "reviewers"]) {
     if (!Object.hasOwn(raw, key)) {
       throw new JudgeError(`一覧に ${key} がない（空なら ${key}: と書く）`);
@@ -132,7 +136,32 @@ export function validateRules(raw) {
     patterns.forEach((pattern) => compileGlob(pattern)),
   );
 
-  return { approval, reviewers };
+  // 標準のルールの上書き（dev-guideline の README の上書きの書き方）。書かなくてよい
+  const overridesRaw = raw.overrides ?? [];
+  if (!Array.isArray(overridesRaw)) {
+    throw new JudgeError("overrides が並びになっていない");
+  }
+  const seen = new Set();
+  const overrides = overridesRaw.map((entry, index) => {
+    const where = `overrides の ${index + 1} 番目`;
+    if (!isPlainObject(entry)) {
+      throw new JudgeError(`${where}が「名前: 値」の対応になっていない`);
+    }
+    checkKeys(entry, ["rule", "reason"], where);
+    if (typeof entry.rule !== "string" || !RULE_ID.test(entry.rule)) {
+      throw new JudgeError(`${where}の rule がルールの ID（例: DEP-03）になっていない`);
+    }
+    if (typeof entry.reason !== "string" || entry.reason.trim() === "") {
+      throw new JudgeError(`${where}に reason（上書きの理由）がない`);
+    }
+    if (seen.has(entry.rule)) {
+      throw new JudgeError(`${where}の ${entry.rule} が 2 回書かれている`);
+    }
+    seen.add(entry.rule);
+    return { rule: entry.rule, reason: entry.reason.trim() };
+  });
+
+  return { approval, reviewers, overrides };
 }
 
 /**
@@ -332,7 +361,7 @@ export function majorOf(spec) {
 }
 
 /**
- * Dependabot の PR かを、rules/approval.md の「PR に書くこと」の見分け方で決める。
+ * Dependabot の PR かを、dev-guideline の APV-11 の見分け方で決める。
  * 作った人が dependabot[bot]、dependencies ラベルが付いていて、コミットがすべて Dependabot のもの
  * （作者が dependabot[bot]、コミットした人が web-flow、署名が Verified）。確かめきれないときは Dependabot の PR としない。
  */
@@ -415,12 +444,18 @@ export function judge(rules, files, dependabot) {
     }
   }
 
-  return { approval, reviewers: { run, notRun, undecided }, dependabot };
+  return {
+    approval,
+    reviewers: { run, notRun, undecided },
+    dependabot,
+    overrides: rules.overrides ?? [],
+  };
 }
 
 /**
  * 2 つの一覧で当てた結果を合わせる。どちらかで要る、回すとしたものは、要る、回すとする。
- * 回さない担当は、どちらかで「一覧に書いていない」なら、共通の表で決める側に倒す
+ * 回さない担当は、どちらかで「一覧に書いていない」なら、共通の表で決める側に倒す。
+ * 標準の上書きは、ゆるめる向きなので、両方の一覧にあるものだけを残す
  */
 export function mergeResults(a, b) {
   const approval = new Map();
@@ -450,6 +485,9 @@ export function mergeResults(a, b) {
     approval: [...approval].map(([item, reasons]) => ({ item, reasons })),
     reviewers: { run, notRun, undecided },
     dependabot: a.dependabot || b.dependabot,
+    overrides: (a.overrides ?? []).filter(({ rule }) =>
+      (b.overrides ?? []).some((other) => other.rule === rule),
+    ),
   };
 }
 
@@ -524,6 +562,15 @@ export function formatResult(result, sources, skipped = []) {
     );
   }
   lines.push(`- Dependabot の PR: ${result.dependabot ? "はい" : "いいえ"}`);
+  const overrides = result.overrides ?? [];
+  if (overrides.length === 0) {
+    lines.push(`- ${WORDS.overrides}: なし`);
+  } else {
+    lines.push(`- ${WORDS.overrides}: あり`);
+    for (const { rule, reason } of overrides) {
+      lines.push(`  - ${rule}: ${quoteData(reason)}`);
+    }
+  }
   return `${lines.join("\n")}\n`;
 }
 

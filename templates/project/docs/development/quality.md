@@ -1,6 +1,6 @@
 # 品質の決まり（{リポジトリの名前}）
 
-このリポジトリだけの品質の決まり。共通の部分は [品質の決まり](https://github.com/silmo-yokohama/ai-review/blob/v1/rules/quality.md) に従う。
+このリポジトリだけの品質の決まり。共通の部分は [品質の決まり](https://github.com/silmo-yokohama/dev-guideline/blob/v1/rules/quality.md) に従う。
 
 ## 自動の検査
 

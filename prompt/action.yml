@@ -1,6 +1,6 @@
 # 仕様: README.md
 # 共通のレビューの手順（review-prompt.md）に、対象のリポジトリと PR の番号、機械の判定（README の担当と OK の一覧）、
-# SilMo さんの OK が要る範囲の文書（どれを添えるかは README の動き方）を添えて出す。
+# 開発の共通の決まり（silmo-yokohama/dev-guideline の全文。再利用ワークフローがコミットで固定して読んだもの）をファイルに置き、OK が要る範囲（rules/approval.md）と INDEX.md を添えて出す。
 # 機械の判定は、このリポジトリの同じ版の scripts/judge-review.mjs で出す。判定できなくても、この action は止めない。
 # 呼び出し元のリポジトリの GitHub のトークンでは、この非公開のリポジトリを checkout できない。
 # action として使うと、GitHub がこのリポジトリの中身ごと取り込むので、手順のファイルを読める。
@@ -21,11 +21,17 @@ inputs:
   token:
     description: 対象の PR と、base の担当と OK の一覧を読む GitHub のトークン
     required: true
+  guideline:
+    description: 開発の共通の決まり（dev-guideline の review-input の出力）。空なら止める
+    required: true
 
 outputs:
   text:
     description: まとめ役に渡す手順の全文
     value: ${{ steps.read.outputs.text }}
+  guideline-dir:
+    description: 開発の共通の決まりの全文を置いたフォルダ。まとめ役が読めるよう、claude-code-action に --add-dir で渡す
+    value: ${{ steps.read.outputs.guideline-dir }}
 
 runs:
   using: composite
@@ -33,30 +39,49 @@ runs:
     - id: read
       shell: bash
       run: |
+        # 開発の共通の決まり（dev-guideline の全文）をファイルに置き、まとめ役が Read で読めるようにする。
+        # 手順には、OK が要る範囲（rules/approval.md）と、全ルールの ID と強さ（INDEX.md）だけを入れる。
+        # 要る文書が欠けている、中身が空、全文が大きすぎる、見出しや文書の顔ぶれが INDEX.md の一覧と合わないときは、
+        # 決まりを読めないまま OK が要らないと見なさないよう止める。
+        # ほかの文書の欠けは、dev-guideline の review-input が止める（README.md の版の決まり）
+        # 置き場所の正本はこの 2 行。スクリプトには全文を置くファイルを渡す
+        guide_dir="${RUNNER_TEMP}/dev-guideline"
+        guide_file="${guide_dir}/all.md"
+        rm -rf "${guide_dir}"
+        part_file="${RUNNER_TEMP}/dev-guideline-part.txt"
+        if ! printf '%s' "${GUIDELINE}" | node "${GITHUB_ACTION_PATH}/../scripts/guideline.mjs" "${guide_file}" > "${part_file}"; then
+          echo "::error::開発の共通の決まり（dev-guideline）を読めなかったので、レビューしない"
+          exit 1
+        fi
+        echo "guideline-dir=${guide_dir}" >> "$GITHUB_OUTPUT"
         if [ "${MANUAL}" = "true" ]; then manual="はい"; else manual="いいえ"; fi
         # スクリプトは判定できないときも理由を出して終わる。それでも動かなかったとき（Node がないなど）の分をここで受ける
         if ! judged="$(node "${GITHUB_ACTION_PATH}/../scripts/judge-review.mjs" "${REPOSITORY}" "${PR_NUMBER}")" || [ -z "${judged}" ]; then
           judged="$(printf '%s\n\n%s' "## 機械の判定" "判定できなかった: 判定のスクリプトが動かなかった")"
         fi
+        prompt_file="${RUNNER_TEMP}/review-prompt.txt"
         {
-          delim="REVIEW_PROMPT_$(openssl rand -hex 16)"
-          echo "text<<${delim}"
           echo "リポジトリ: ${REPOSITORY}"
           echo "PR の番号: ${PR_NUMBER}"
           echo "手で流した再レビュー: ${manual}"
+          echo "開発の共通の決まりのファイル: ${guide_file}"
           echo
           echo "${judged}"
           echo
           cat "${GITHUB_ACTION_PATH}/review-prompt.md"
-          for rule in approval safety; do
-            echo
-            echo "---"
-            echo
-            echo "以下は rules/${rule}.md の全文"
-            echo
-            cat "${GITHUB_ACTION_PATH}/../rules/${rule}.md"
-            echo
-          done
+          echo
+          cat "${part_file}"
+        } > "${prompt_file}"
+        # 手順は claude-code-action に環境変数で渡る。上限（128KiB）より手前で、分かる理由で止める
+        size="$(wc -c < "${prompt_file}")"
+        if [ "${size}" -gt 110000 ]; then
+          echo "::error::レビューの手順が ${size} バイトで、上限の 110000 バイトを超えた。手順に入れる決まりを減らす（README.md の版の決まり）"
+          exit 1
+        fi
+        {
+          delim="REVIEW_PROMPT_$(openssl rand -hex 16)"
+          echo "text<<${delim}"
+          cat "${prompt_file}"
           echo "${delim}"
         } >> "$GITHUB_OUTPUT"
       env:
@@ -64,3 +89,4 @@ runs:
         PR_NUMBER: ${{ inputs.pr-number }}
         MANUAL: ${{ inputs.manual }}
         GH_TOKEN: ${{ inputs.token }}
+        GUIDELINE: ${{ inputs.guideline }}

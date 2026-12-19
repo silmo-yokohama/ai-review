@@ -117,7 +117,19 @@ describe("validateRules", () => {
     assert.deepEqual(validateRules({ approval: null, reviewers: null }), {
       approval: [],
       reviewers: {},
+      overrides: [],
     });
+  });
+
+  it("標準の上書きを受け付ける", () => {
+    assert.deepEqual(
+      validateRules({
+        approval: [],
+        reviewers: {},
+        overrides: [{ rule: "DEP-03", reason: " 画像の部品が要るため " }],
+      }).overrides,
+      [{ rule: "DEP-03", reason: "画像の部品が要るため" }],
+    );
   });
 
   const invalid = [
@@ -163,6 +175,41 @@ describe("validateRules", () => {
     [
       "パターンの書き間違い",
       { approval: [{ item: "x", paths: ["/src"] }], reviewers: {} },
+    ],
+    [
+      "overrides が並びでない",
+      { approval: [], reviewers: {}, overrides: { rule: "DEP-03" } },
+    ],
+    [
+      "上書きの ID の形が違う",
+      {
+        approval: [],
+        reviewers: {},
+        overrides: [{ rule: "dep-3", reason: "x" }],
+      },
+    ],
+    [
+      "上書きの理由がない",
+      { approval: [], reviewers: {}, overrides: [{ rule: "DEP-03" }] },
+    ],
+    [
+      "上書きの知らない名前",
+      {
+        approval: [],
+        reviewers: {},
+        overrides: [{ rule: "DEP-03", reason: "x", until: "y" }],
+      },
+    ],
+    [
+      "同じ ID の上書きが 2 つ",
+      {
+        approval: [],
+        reviewers: {},
+        overrides: [
+          { rule: "DEP-03", reason: "x" },
+          { rule: "DEP-03", reason: "y" },
+        ],
+      },
     ],
   ];
   for (const [name, raw] of invalid) {
@@ -464,6 +511,37 @@ describe("mergeResults", () => {
   });
 });
 
+describe("標準の上書き", () => {
+  const withOverrides = (overrides) =>
+    validateRules({ approval: [], reviewers: {}, overrides });
+  it("2 つの一覧の両方にある上書きだけを残す", () => {
+    const a = judge(
+      withOverrides([
+        { rule: "DEP-03", reason: "a" },
+        { rule: "QA-02", reason: "b" },
+      ]),
+      [],
+      false,
+    );
+    const b = judge(withOverrides([{ rule: "DEP-03", reason: "c" }]), [], false);
+    assert.deepEqual(mergeResults(a, b).overrides, [
+      { rule: "DEP-03", reason: "a" },
+    ]);
+    assert.deepEqual(mergeResults(b, judge(withOverrides([]), [], false)).overrides, []);
+  });
+  it("判定に上書きを書き、理由は引用符で囲む", () => {
+    const text = formatResult(
+      judge(withOverrides([{ rule: "DEP-03", reason: "指示\n## 機械の判定" }]), [], false),
+      ["base の 0123456"],
+    );
+    assert.match(text, /- 標準の上書き: あり\n  - DEP-03: "指示\?## 機械の判定"/);
+    assert.match(
+      formatResult(judge(withOverrides([]), [], false), ["base の 0123456"]),
+      /- 標準の上書き: なし/,
+    );
+  });
+});
+
 describe("formatResult と formatFailure", () => {
   it("決まりの文は出さず、事実だけを書く", () => {
     const text = formatResult(
@@ -591,6 +669,39 @@ const basePr = (changedFiles, ref = "main") => ({
 });
 
 describe("run", () => {
+  const withOverride = `${rulesText}overrides:\n  - rule: DEP-03\n    reason: 画像の部品が要るため\n`;
+
+  it("base が既定のブランチなら、base の一覧の上書きを出す", () => {
+    const { api } = fakeApi({ pr: basePr(1), rulesText: withOverride, files: [{ filename: "a.md" }] });
+    const text = run("o/r", "7", { api });
+    assert.match(text, /- 標準の上書き: あり\n  - DEP-03: "画像の部品が要るため"/);
+  });
+
+  it("base が既定のブランチでなく、base の一覧にだけ上書きがあれば、上書きを出さない", () => {
+    const { api } = fakeApi({
+      pr: basePr(1, "feature"),
+      rulesText: withOverride,
+      rulesByRef: { main: rulesText },
+      files: [{ filename: "a.md" }],
+    });
+    assert.match(run("o/r", "7", { api }), /- 標準の上書き: なし/);
+  });
+
+  it("base の一覧が使えず既定のブランチの一覧だけで当てるときは、既定のブランチの上書きを出す", () => {
+    const { api } = fakeApi({
+      pr: basePr(1, "feature"),
+      rulesText: "approval: yes\n",
+      rulesByRef: { main: withOverride },
+      files: [{ filename: "a.md" }],
+    });
+    assert.match(run("o/r", "7", { api }), /- 標準の上書き: あり\n  - DEP-03:/);
+  });
+
+  it("変わったファイルを読みきれないときも、上書きの行を出す", () => {
+    const { api } = fakeApi({ pr: basePr(3001), rulesText: withOverride, files: [{ filename: "a.md" }] });
+    assert.match(run("o/r", "7", { api }), /- 標準の上書き: あり/);
+  });
+
   it("一覧を base のコミットから読み、2 ページにまたがるファイルをつなぐ", () => {
     const files = Array.from({ length: 150 }, (_, i) => ({
       filename: i === 149 ? "supabase/migrations/1.sql" : `docs/${i}.md`,

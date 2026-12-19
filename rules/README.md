@@ -1,35 +1,19 @@
-# 開発の共通の決まり
+# 開発の共通の決まり（移った）
 
-SilMo さんの開発リポジトリが共通で守る決まり。各リポジトリに写さず、ここを `v1` の版で指す。各リポジトリには、技術で違うところ（検査のコマンド、データベースの変更の手順、部品の名前など）と、そのリポジトリだけの決まりだけを置く。
+この文書は、開発の共通の決まりの正本 [silmo-yokohama/dev-guideline](https://github.com/silmo-yokohama/dev-guideline/blob/v1/README.md) に移った。ここには、どこへ移ったかだけを残す。各リポジトリの文書がこの文書を指していたら、移った先を指すように直す。このフォルダは、指し先が移り終わったら消す。
 
-infra（silmo-yokohama/infra）は性質が違うので、この決まりを使わず、自分のリポジトリに個別の決まりを持つ。
-
-## 一覧
-
-| 文書                       | 中身                                                                     |
-| -------------------------- | ------------------------------------------------------------------------ |
-| [roles.md](roles.md)       | 役割と決定権。SilMo さん、作業する AI、AI レビューがそれぞれ何を決めるか |
-| [approval.md](approval.md) | SilMo さんの OK が要る範囲と、OK の頼み方                                |
-| [workflow.md](workflow.md) | ブランチ、コミット、PR、マージの流れ、部品の更新の PR の扱い             |
-| [docs.md](docs.md)         | 文書の置き方、仕様書の決まり、決定記録の決まり                           |
-| [safety.md](safety.md)     | 秘密と個人情報、お金、部品の取り込みの守り                               |
-| [quality.md](quality.md)   | 自動の検査、テスト、書き方、部品を足すときの共通の部分                   |
-
-AI レビューの指摘への応え方は [指摘を受けたとき](../docs/handling-findings.md) にある。新しいプロジェクトの始め方は [templates/project/](../templates/project/README.md) にある。
-
-## 各リポジトリとの関係
-
-- 各リポジトリの決まりは、この決まりに足して、きびしくすることだけができる。ゆるめることはできない。食い違ったら、きびしいほうに従う。例外は、この決まりが SilMo さんの OK を条件に認めたものだけ
-- 各リポジトリは、この決まりを技術に当てはめたもの（たとえば「画面を描く部品」がどの部品か、データベースの変更がどのフォルダか）を書く。OK が要る変更のうちファイルの場所や部品の版で決まるものは担当と OK の一覧（`.github/ai-review-rules.yml`）に、ほかは自分の文書に書く（[各リポジトリが書くこと](approval.md#各リポジトリが書くこと)）。書いていないところは、この決まりの言葉のまま当てはめ、迷ったらきびしいほうに取る
-- 各リポジトリの文書からは、この決まりを `https://github.com/silmo-yokohama/ai-review/blob/v1/rules/…` で指す。中身は写さない
-- AI レビューは、[approval.md](approval.md) とそこから指す決まりで、PR に SilMo さんの OK が要るかを判断する。どの文書を渡すかと仕組みは [README の動き方](../README.md#動き方) にある
-
-## 読み方
-
-このリポジトリは非公開なので、作業する AI は GitHub に入れる道具で読む。
+読み方:
 
 ```bash
-gh api "repos/silmo-yokohama/ai-review/contents/rules/workflow.md?ref=v1" -H "Accept: application/vnd.github.raw"
+gh api "repos/silmo-yokohama/dev-guideline/contents/README.md?ref=v1" -H "Accept: application/vnd.github.raw"
 ```
 
-`v1` の進め方と、版を上げるときの扱いは [版の決まり](../README.md#版の決まり) にある。まだ `v1` に入っていない変更は、各リポジトリには効いていない。
+| 前の節 | 移った先 |
+| --- | --- |
+| roles.md | ROLE（[rules/roles.md](https://github.com/silmo-yokohama/dev-guideline/blob/v1/rules/roles.md)） |
+| approval.md | APV（[rules/approval.md](https://github.com/silmo-yokohama/dev-guideline/blob/v1/rules/approval.md)） |
+| workflow.md | FLOW（[rules/workflow.md](https://github.com/silmo-yokohama/dev-guideline/blob/v1/rules/workflow.md)） |
+| docs.md | DOC（[rules/docs.md](https://github.com/silmo-yokohama/dev-guideline/blob/v1/rules/docs.md)） |
+| safety.md | SEC（[rules/secrets.md](https://github.com/silmo-yokohama/dev-guideline/blob/v1/rules/secrets.md)）、DEP（[rules/supply-chain.md](https://github.com/silmo-yokohama/dev-guideline/blob/v1/rules/supply-chain.md)）、COST（[rules/cost.md](https://github.com/silmo-yokohama/dev-guideline/blob/v1/rules/cost.md)） |
+| quality.md | QA（[rules/quality.md](https://github.com/silmo-yokohama/dev-guideline/blob/v1/rules/quality.md)） |
+| 各リポジトリとの関係、読み方 | dev-guideline の [README](https://github.com/silmo-yokohama/dev-guideline/blob/v1/README.md) |
