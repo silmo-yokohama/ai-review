@@ -154,8 +154,8 @@ jobs:
           allowed_bots: dependabot[bot]
           prompt: ${{ steps.prompt.outputs.text }}
           # モデルはサブスクで使えるものから選ぶ。変えるときは --model を書き換える
-          # 開発の共通の決まりの全文は、手順を渡す action が runner.temp の下に置く。そこを読めるようにする
+          # 開発の共通の決まりの全文は、手順を渡す action が置いたフォルダにある。そこを読めるようにする
           claude_args: |
             --model opus
-            --add-dir "${{ runner.temp }}/dev-guideline"
+            --add-dir "${{ steps.prompt.outputs.guideline-dir }}"
             --allowedTools "${{ steps.tools.outputs.list }}"

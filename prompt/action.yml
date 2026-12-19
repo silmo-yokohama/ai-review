@@ -29,6 +29,9 @@ outputs:
   text:
     description: まとめ役に渡す手順の全文
     value: ${{ steps.read.outputs.text }}
+  guideline-dir:
+    description: 開発の共通の決まりの全文を置いたフォルダ。まとめ役が読めるよう、claude-code-action に --add-dir で渡す
+    value: ${{ steps.read.outputs.guideline-dir }}
 
 runs:
   using: composite
@@ -37,29 +40,18 @@ runs:
       shell: bash
       run: |
         # 開発の共通の決まり（dev-guideline の全文）をファイルに置き、まとめ役が Read で読めるようにする。
-        # 全文を手順に入れると、手順を渡す環境変数の上限（1 つ 128KiB）に近づくため。
-        # 手順には、OK が要る範囲（rules/approval.md）と、全ルールの ID と強さ（INDEX.md）だけを入れる
+        # 手順には、OK が要る範囲（rules/approval.md）と、全ルールの ID と強さ（INDEX.md）だけを入れる。
+        # 要る文書が欠けている、中身が空、全文が大きすぎるときは、決まりを読めないまま OK が要らないと見なさないよう止める。
+        # ほかの文書の欠けは、dev-guideline の review-input が止める（README.md の版の決まり）
         guide_dir="${RUNNER_TEMP}/dev-guideline"
         guide_file="${guide_dir}/all.md"
         rm -rf "${guide_dir}"
-        mkdir -p "${guide_dir}"
-        printf '%s\n' "${GUIDELINE}" > "${guide_file}"
-        # 決まりを読めないままレビューしない。OK が要る範囲を知らずに「要らない」と見なさないため。
-        # ここで確かめるのは、手順に入れる文書と README の見出しがあるか。ほかの文書の欠けは、dev-guideline の
-        # review-input が 1 つでも欠ければ失敗するので、そちらで止まる（README.md の版の決まり）
-        for doc in README.md INDEX.md rules/approval.md; do
-          if ! grep -qxF "以下は dev-guideline の ${doc} の全文" "${guide_file}"; then
-            echo "::error::開発の共通の決まり（dev-guideline）の ${doc} を読めなかったので、レビューしない"
-            exit 1
-          fi
-        done
-        # 見出しから次の見出しの前までを出す
-        section() {
-          awk -v t="以下は dev-guideline の $1 の全文" '
-            $0 == t { on = 1 }
-            on && /^以下は dev-guideline の .* の全文$/ && $0 != t { exit }
-            on { print }' "${guide_file}"
-        }
+        part_file="${RUNNER_TEMP}/dev-guideline-part.txt"
+        if ! printf '%s' "${GUIDELINE}" | node "${GITHUB_ACTION_PATH}/../scripts/guideline.mjs" "${guide_dir}" > "${part_file}"; then
+          echo "::error::開発の共通の決まり（dev-guideline）を読めなかったので、レビューしない"
+          exit 1
+        fi
+        echo "guideline-dir=${guide_dir}" >> "$GITHUB_OUTPUT"
         if [ "${MANUAL}" = "true" ]; then manual="はい"; else manual="いいえ"; fi
         # スクリプトは判定できないときも理由を出して終わる。それでも動かなかったとき（Node がないなど）の分をここで受ける
         if ! judged="$(node "${GITHUB_ACTION_PATH}/../scripts/judge-review.mjs" "${REPOSITORY}" "${PR_NUMBER}")" || [ -z "${judged}" ]; then
@@ -76,8 +68,7 @@ runs:
           echo
           cat "${GITHUB_ACTION_PATH}/review-prompt.md"
           echo
-          section INDEX.md
-          section rules/approval.md
+          cat "${part_file}"
         } > "${prompt_file}"
         # 手順は claude-code-action に環境変数で渡る。上限（128KiB）より手前で、分かる理由で止める
         size="$(wc -c < "${prompt_file}")"
