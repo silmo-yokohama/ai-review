@@ -2,7 +2,7 @@
 # AI レビューの担当と、SilMo さんの OK が要る変更の一覧（ai-review）。
 # AI レビューは、PR の base のコミットのこの一覧で判定し、まとめ役はそこに足すことだけができる。
 approval:
-  # このリポジトリを変える PR は、すべての開発リポジトリに効くので、どれも OK を待つ（rules/approval.md）
+  # このリポジトリを変える PR は、すべての開発リポジトリに効くので、どれも OK を待つ（dev-guideline の APV-08）
   - item: ai-review を変える PR
     paths: ["**"]
 reviewers:

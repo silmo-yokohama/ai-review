@@ -1,5 +1,5 @@
 // 仕様: README.md#作業する-ai-の道具
-// PR の本文、AI レビュー、自動の検査を読み、共通のマージの条件（rules/workflow.md#マージの条件）を確かめる。
+// PR の本文、AI レビュー、自動の検査を読み、共通のマージの条件（dev-guideline の FLOW-11）を確かめる。
 // 条件を足したり減らしたりはしない。機械で確かめられない条件（仕様書と決定記録）は、確かめた結果に「人が見る」として残す。
 
 import { fetchAll, ToolError } from "./github.mjs";

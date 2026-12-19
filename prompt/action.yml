@@ -1,6 +1,6 @@
 # 仕様: README.md
 # 共通のレビューの手順（review-prompt.md）に、対象のリポジトリと PR の番号、機械の判定（README の担当と OK の一覧）、
-# SilMo さんの OK が要る範囲の文書（どれを添えるかは README の動き方）を添えて出す。
+# 開発の共通の決まり（silmo-yokohama/dev-guideline の全文。再利用ワークフローがコミットで固定して読んだもの）を添えて出す。
 # 機械の判定は、このリポジトリの同じ版の scripts/judge-review.mjs で出す。判定できなくても、この action は止めない。
 # 呼び出し元のリポジトリの GitHub のトークンでは、この非公開のリポジトリを checkout できない。
 # action として使うと、GitHub がこのリポジトリの中身ごと取り込むので、手順のファイルを読める。
@@ -21,6 +21,9 @@ inputs:
   token:
     description: 対象の PR と、base の担当と OK の一覧を読む GitHub のトークン
     required: true
+  guideline:
+    description: 開発の共通の決まり（dev-guideline の review-input の出力）。空なら止める
+    required: true
 
 outputs:
   text:
@@ -33,6 +36,11 @@ runs:
     - id: read
       shell: bash
       run: |
+        # 決まりを読めないままレビューしない。OK が要る範囲を知らずに「要らない」と見なさないため
+        case "${GUIDELINE}" in
+          *"以下は dev-guideline の README.md の全文"*"以下は dev-guideline の rules/approval.md の全文"*) ;;
+          *) echo "::error::開発の共通の決まり（dev-guideline）を読めなかったので、レビューしない"; exit 1 ;;
+        esac
         if [ "${MANUAL}" = "true" ]; then manual="はい"; else manual="いいえ"; fi
         # スクリプトは判定できないときも理由を出して終わる。それでも動かなかったとき（Node がないなど）の分をここで受ける
         if ! judged="$(node "${GITHUB_ACTION_PATH}/../scripts/judge-review.mjs" "${REPOSITORY}" "${PR_NUMBER}")" || [ -z "${judged}" ]; then
@@ -48,15 +56,7 @@ runs:
           echo "${judged}"
           echo
           cat "${GITHUB_ACTION_PATH}/review-prompt.md"
-          for rule in approval safety; do
-            echo
-            echo "---"
-            echo
-            echo "以下は rules/${rule}.md の全文"
-            echo
-            cat "${GITHUB_ACTION_PATH}/../rules/${rule}.md"
-            echo
-          done
+          echo "${GUIDELINE}"
           echo "${delim}"
         } >> "$GITHUB_OUTPUT"
       env:
@@ -64,3 +64,4 @@ runs:
         PR_NUMBER: ${{ inputs.pr-number }}
         MANUAL: ${{ inputs.manual }}
         GH_TOKEN: ${{ inputs.token }}
+        GUIDELINE: ${{ inputs.guideline }}

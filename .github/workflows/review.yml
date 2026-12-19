@@ -84,6 +84,13 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
+      # 開発の共通の決まり（silmo-yokohama/dev-guideline）の全文を読む。コミットで固定し、版を注記する。
+      # 取り込めないときはここでジョブが止まり、レビューは出ない（決まりを読めないまま OK が要らないと見なさないため）。
+      # dev-guideline の版を上げるときは、この SHA と注記を直す PR を出す（README.md の開発の共通の決まり）
+      - name: 開発の共通の決まりを読む
+        id: guideline
+        uses: silmo-yokohama/dev-guideline/review-input@DEV_GUIDELINE_SHA # v1.0.1
+
       # 共通の手順と判定のスクリプトは、このリポジトリの同じ版から読む。PR のブランチからは読まないので、PR が自分のレビューの手順を緩められない。
       # 担当と OK の一覧は、PR の base のコミットのものを読む（README.md の担当と OK の一覧）。
       # 版を上げるときは、このタグも合わせて上げる（README.md の版の決まり）
@@ -95,6 +102,7 @@ jobs:
           pr-number: ${{ github.event.pull_request.number || github.event.inputs.pr_number }}
           manual: ${{ github.event_name == 'workflow_dispatch' }}
           token: ${{ github.token }}
+          guideline: ${{ steps.guideline.outputs.text }}
 
       # GitHub 以外の作者の Action は、付け替えられるタグではなくコミットで固定する
       - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2

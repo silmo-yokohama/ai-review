@@ -1,27 +1,15 @@
-# 安全とお金
+# 安全とお金（移った）
 
-## お金
+この文書は、開発の共通の決まりの正本 [silmo-yokohama/dev-guideline](https://github.com/silmo-yokohama/dev-guideline/blob/v1/README.md) に移った。ここには、どこへ移ったかだけを残す。各リポジトリの文書がこの文書を指していたら、移った先を指すように直す。このフォルダは、指し先が移り終わったら消す。
 
-- 契約中のサブスク（Claude の Max）の料金と、各サービスの無料の枠の外でお金がかかるものは使わない
-- お金がかかるかもしれない変更は、金額を添えて先に SilMo さんに相談する。マージには [OK](approval.md#ok-が要る変更) が要る
+読み方:
 
-## 秘密
+```bash
+gh api "repos/silmo-yokohama/dev-guideline/contents/README.md?ref=v1" -H "Accept: application/vnd.github.raw"
+```
 
-- 書き込みの鍵、API の鍵、トークン、パスワードを、リポジトリ、画面、PR、チャットに書かない。公開してよい鍵（ブラウザに出すための公開用の鍵など）だけは、SilMo さんの OK を得て（[OK が要る変更](approval.md#ok-が要る変更) の 5）各リポジトリの仕様書の決まりに書いたものを置いてよい
-- 鍵の置き場所と入れ替え方は、各リポジトリの運用の文書に書く。値は書かない
-- 鍵やトークンがコミットに混ざっていないかを、自動の検査で確かめる。公開してよい鍵を見逃させるときは、上の OK を得て仕様書の決まりに書いた値だけにする
-
-## 個人的なこと
-
-家族の好みや体のことなど、個人的なことを画面とリポジトリに書かない。
-
-## 部品の取り込み
-
-乗っ取られた版や、出たばかりで問題の見つかっていない版を取り込まないための守り。ゆるめる、外す変更は [OK が要る変更](approval.md#ok-が要る変更) に当たる。
-
-- 部品の更新は、部品の更新の道具（Dependabot）が出す PR で行う。出たばかりの版は 7 日待ってから出す（`cooldown`）
-- 部品の版は固定する（npm なら `.npmrc` の `save-exact`）
-- 部品を取り込むときに、部品のインストールスクリプトを動かさない（npm なら `--ignore-scripts`）。CI や AI レビューの環境で、乗っ取られた版の中身が動かないようにするため。動かさないと使えない部品は、理由を書き、SilMo さんの OK を得て（[OK が要る変更](approval.md#ok-が要る変更) の 5）、各リポジトリの決まりで例外にする
-- GitHub Actions の部品は、GitHub 公式（`actions/`）ならタグでよい。それ以外の作者のもの（silmo-yokohama のものを含む）は、タグを付け替えられても中身が変わらないよう、コミットの SHA で固定し、版を注記する。例外は silmo-yokohama/ai-review だけで、大きい版のタグ（`@v1`）で呼ぶ
-- ワークフローの checkout には `persist-credentials: false` を付け、あとのステップに GitHub のトークンを残さない
-- ワークフローの `permissions` は、要るものだけを書く
+| 前の節 | 移った先 |
+| --- | --- |
+| お金 | COST-01、COST-02（[rules/cost.md](https://github.com/silmo-yokohama/dev-guideline/blob/v1/rules/cost.md)） |
+| 秘密、個人的なこと | SEC-01〜SEC-04（[rules/secrets.md](https://github.com/silmo-yokohama/dev-guideline/blob/v1/rules/secrets.md)） |
+| 部品の取り込み | DEP-01〜DEP-06（[rules/supply-chain.md](https://github.com/silmo-yokohama/dev-guideline/blob/v1/rules/supply-chain.md)） |

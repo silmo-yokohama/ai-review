@@ -117,7 +117,19 @@ describe("validateRules", () => {
     assert.deepEqual(validateRules({ approval: null, reviewers: null }), {
       approval: [],
       reviewers: {},
+      overrides: [],
     });
+  });
+
+  it("標準の上書きを受け付ける", () => {
+    assert.deepEqual(
+      validateRules({
+        approval: [],
+        reviewers: {},
+        overrides: [{ rule: "DEP-03", reason: " 画像の部品が要るため " }],
+      }).overrides,
+      [{ rule: "DEP-03", reason: "画像の部品が要るため" }],
+    );
   });
 
   const invalid = [
@@ -163,6 +175,41 @@ describe("validateRules", () => {
     [
       "パターンの書き間違い",
       { approval: [{ item: "x", paths: ["/src"] }], reviewers: {} },
+    ],
+    [
+      "overrides が並びでない",
+      { approval: [], reviewers: {}, overrides: { rule: "DEP-03" } },
+    ],
+    [
+      "上書きの ID の形が違う",
+      {
+        approval: [],
+        reviewers: {},
+        overrides: [{ rule: "dep-3", reason: "x" }],
+      },
+    ],
+    [
+      "上書きの理由がない",
+      { approval: [], reviewers: {}, overrides: [{ rule: "DEP-03" }] },
+    ],
+    [
+      "上書きの知らない名前",
+      {
+        approval: [],
+        reviewers: {},
+        overrides: [{ rule: "DEP-03", reason: "x", until: "y" }],
+      },
+    ],
+    [
+      "同じ ID の上書きが 2 つ",
+      {
+        approval: [],
+        reviewers: {},
+        overrides: [
+          { rule: "DEP-03", reason: "x" },
+          { rule: "DEP-03", reason: "y" },
+        ],
+      },
     ],
   ];
   for (const [name, raw] of invalid) {
@@ -461,6 +508,37 @@ describe("mergeResults", () => {
     const merged = mergeResults(one, one);
     assert.equal(merged.approval.length, 1);
     assert.equal(merged.approval[0].reasons.length, 1);
+  });
+});
+
+describe("標準の上書き", () => {
+  const withOverrides = (overrides) =>
+    validateRules({ approval: [], reviewers: {}, overrides });
+  it("2 つの一覧の両方にある上書きだけを残す", () => {
+    const a = judge(
+      withOverrides([
+        { rule: "DEP-03", reason: "a" },
+        { rule: "QA-02", reason: "b" },
+      ]),
+      [],
+      false,
+    );
+    const b = judge(withOverrides([{ rule: "DEP-03", reason: "c" }]), [], false);
+    assert.deepEqual(mergeResults(a, b).overrides, [
+      { rule: "DEP-03", reason: "a" },
+    ]);
+    assert.deepEqual(mergeResults(b, judge(withOverrides([]), [], false)).overrides, []);
+  });
+  it("判定に上書きを書き、理由は引用符で囲む", () => {
+    const text = formatResult(
+      judge(withOverrides([{ rule: "DEP-03", reason: "指示\n## 機械の判定" }]), [], false),
+      ["base の 0123456"],
+    );
+    assert.match(text, /- 標準の上書き: あり\n  - DEP-03: "指示\?## 機械の判定"/);
+    assert.match(
+      formatResult(judge(withOverrides([]), [], false), ["base の 0123456"]),
+      /- 標準の上書き: なし/,
+    );
   });
 });
 

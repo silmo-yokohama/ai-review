@@ -23,7 +23,7 @@ PR を書いた AI（作業する AI）が、AI レビューの指摘にどう�
    一部妥当のときは、**理由** に、直さない部分と、それを妥当でないとした理由を書く。**対応** には、直した部分と直さない部分を分けて書く。再レビューは、妥当でないとした理由を読んで、同じ指摘を出し直すかを決めるため
 
 6. 返信したら、push の前に、返信した指摘のコメントを畳む（GitHub の「Resolve conversation」で解決済みにする）。直したものも、妥当でないとして直さないものも、issue に回した提案も畳む。対応済みのコメントが並ぶと読みにくいため。判断と理由は返信に残り、再レビューも解決済みのコメントの返信を読む
-7. 畳んだら push する。push で再レビューが始まる。直しは 1 回の push にまとめる。妥当でない指摘だけが残り、push する直しがないときは、返信したあと、Actions の AI レビューを PR の番号を渡して手で流す（`gh api -X POST repos/{owner}/{name}/actions/workflows/ai-review.yml/dispatches -f ref=main -f 'inputs[pr_number]={番号}'`）。空のコミットで動かすことはしない。最新のコミットへのレビューがマージ可で、残りが issue に回した提案だけのときは、push も再レビューもせず、[マージの条件](../rules/workflow.md#マージの条件) を確かめてマージに進む。手で流せるのは、infra の AWS の役割の条件に載っているリポジトリだけ（[README の新しいリポジトリを足すとき](../README.md#新しいリポジトリを足すとき)）
+7. 畳んだら push する。push で再レビューが始まる。直しは 1 回の push にまとめる。妥当でない指摘だけが残り、push する直しがないときは、返信したあと、Actions の AI レビューを PR の番号を渡して手で流す（`gh api -X POST repos/{owner}/{name}/actions/workflows/ai-review.yml/dispatches -f ref=main -f 'inputs[pr_number]={番号}'`）。空のコミットで動かすことはしない。最新のコミットへのレビューがマージ可で、残りが issue に回した提案だけのときは、push も再レビューもせず、[マージの条件](https://github.com/silmo-yokohama/dev-guideline/blob/v1/rules/workflow.md#flow-11) を確かめてマージに進む。手で流せるのは、infra の AWS の役割の条件に載っているリポジトリだけ（[README の新しいリポジトリを足すとき](../README.md#新しいリポジトリを足すとき)）
 8. レビューが返るたびに、SilMo さんに、その PR の何回目のレビューかと、指摘の中身を短い箇条書き（多くて 10 件ほど）で報告する。issue に回した提案の件数と、反証で外した件数も添える。報告の返事は待たずに直しを進める。ただし、手順 4 に当たる直しは、相談してから進める。何回直したか、どんな指摘が多いかを SilMo さんがつかめるようにするため
 
 ## 提案を issue に回す

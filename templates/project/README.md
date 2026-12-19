@@ -1,6 +1,6 @@
 # 新しいプロジェクトのひな形
 
-新しい開発リポジトリを始めるときに写す文書の型。共通の決まり（[rules/](../../rules/README.md)）は写さずに `v1` で指し、ここにある型には、そのリポジトリだけの部分を書く。
+新しい開発リポジトリを始めるときに写す文書の型。共通の決まり（[dev-guideline](https://github.com/silmo-yokohama/dev-guideline/blob/v1/README.md)）は写さずに `v1` で指し、ここにある型には、そのリポジトリだけの部分を書く。
 
 ## 写すもの
 
@@ -13,7 +13,7 @@
 | [docs/decisions/README.md](docs/decisions/README.md)                 | 分野の見出し。番号は 0001 から始める                                                                                |
 | [.github/pull_request_template.md](.github/pull_request_template.md) | チェック欄の検査のコマンド                                                                                          |
 
-仕様書（`docs/specs/`）、ロードマップ（`docs/roadmap.md`）、運用の文書（`docs/operations/`）は、[文書の置き方](../../rules/docs.md#文書の置き方) を見て、要るものだけをそのアプリで書く。目的と全体の構成（`docs/specs/overview.md`）から書き始める。
+仕様書（`docs/specs/`）、ロードマップ（`docs/roadmap.md`）、運用の文書（`docs/operations/`）は、[文書の置き方](https://github.com/silmo-yokohama/dev-guideline/blob/v1/rules/docs.md#doc-02) を見て、要るものだけをそのアプリで書く。目的と全体の構成（`docs/specs/overview.md`）から書き始める。
 
 ## AI レビュー
 

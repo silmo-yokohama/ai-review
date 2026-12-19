@@ -1,6 +1,6 @@
 # 決定記録
 
-共通の AI レビューと開発の共通の決まりについて、なぜそう決めたかを、1 つの決定につき 1 つのファイルで残す。書く基準、置き方、決まり、書き方は [決定記録の決まり](../../rules/docs.md#決定記録) にある。
+共通の AI レビューと開発の共通の決まりについて、なぜそう決めたかを、1 つの決定につき 1 つのファイルで残す。書く基準、置き方、決まり、書き方は dev-guideline の [DOC-10〜DOC-14](https://github.com/silmo-yokohama/dev-guideline/blob/v1/rules/docs.md#doc-10) にある。
 
 ## 一覧
 
@@ -16,9 +16,10 @@
 | [0005](ai-review/0005-release-v1-reads-pulls.md)      | v1 を配るワークフローに PR を読む権限を足す          | 決定             | [README の権限](../../README.md#権限)                                                    |
 | [0006](ai-review/0006-judge-with-rules-list.md)       | 担当と OK の一覧をデータで持ち、スクリプトで判定する | 決定             | [README の担当と OK の一覧](../../README.md#担当と-ok-の一覧)                            |
 | [0007](ai-review/0007-tools-for-working-ai.md)        | 作業する AI の道具を、このリポジトリの tools/ に置く | 決定             | [README の作業する AI の道具](../../README.md#作業する-ai-の道具)                        |
+| [0008](ai-review/0008-read-dev-guideline.md)          | 開発の共通の決まりを dev-guideline から固定した版で読む | 決定           | [README の動き方](../../README.md#動き方)                                                |
 
 ### 開発の決まり
 
 | 番号                                                       | 題                                                                   | 状態 | 今の形                          |
 | ---------------------------------------------------------- | -------------------------------------------------------------------- | ---- | ------------------------------- |
-| [0002](development-rules/0002-shared-development-rules.md) | 開発の共通の決まりをこのリポジトリに置き、まとめ役に OK の範囲を渡す | 決定 | [rules/](../../rules/README.md) |
+| [0002](development-rules/0002-shared-development-rules.md) | 開発の共通の決まりをこのリポジトリに置き、まとめ役に OK の範囲を渡す | 一部変更（0008） | [dev-guideline](https://github.com/silmo-yokohama/dev-guideline/blob/v1/README.md) |
