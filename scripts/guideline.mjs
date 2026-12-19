@@ -10,10 +10,15 @@ import { pathToFileURL } from "node:url";
 
 // review-input が文書ごとに置く見出しの形。dev-guideline の review-input/action.yml と合わせる（README.md の版の決まり）
 const MARKER = /^以下は dev-guideline の (.+) の全文$/;
-// 見出しとして扱う名前の形。review-input が出すのは README.md、INDEX.md、rules/ の文書だけ
+// 見出しとして扱う名前の形。review-input が出すのは README.md、INDEX.md、rules/ の文書だけ。
+// dev-guideline の review-input/action.yml と合わせる（README.md の版の決まり）
 const NAME = /^(README\.md|INDEX\.md|rules\/[a-z0-9-]+\.md)$/;
-// review-input が見出しの前に置く区切り（空行、---、空行）。この直後の行だけを見出しとして扱う
+// review-input が見出しの前に置く区切り（空行、---、空行）。この直後の行だけを見出しとして扱う。
+// dev-guideline の review-input/action.yml と合わせる（README.md の版の決まり）
 const SEPARATOR = ["", "---", ""];
+// INDEX.md の分野の見出し（例: `## [APV …](rules/approval.md)`）。ここに載る rules/ の文書だけを本物と見なす。
+// dev-guideline の scripts/check.mjs が作る INDEX.md の形と合わせる（README.md の版の決まり）
+const INDEX_DOC = /^## \[.+\]\((rules\/[a-z0-9-]+\.md)\)$/;
 // 必ずなければならない文書。手順に入れるものと、強さと上書きの意味を書いた README
 export const REQUIRED = ["README.md", "INDEX.md", "rules/approval.md"];
 // 手順に入れる文書。順に並べる
@@ -71,6 +76,36 @@ export function splitGuideline(text) {
 }
 
 /**
+ * 文書の顔ぶれを INDEX.md の一覧と突き合わせる。
+ * ある文書の本文の途中に、区切りと見出しの形の行がそろっていると、その文書がそこで切れ、残りが別の名前の文書になる。
+ * INDEX.md に載っていない名前ならここで止まり、載っている名前なら本物と 2 回目になって splitGuideline で止まる。
+ * どちらでも、文書が黙って切れたまま進まない
+ * @param {Map<string, string>} docs 文書の名前から中身へ
+ */
+export function checkDocList(docs) {
+  const listed = new Set(
+    docs
+      .get("INDEX.md")
+      .split("\n")
+      .map((line) => INDEX_DOC.exec(line)?.[1])
+      .filter(Boolean),
+  );
+  if (!listed.has("rules/approval.md")) {
+    throw new GuidelineError("INDEX.md の文書の一覧に rules/approval.md がない");
+  }
+  for (const name of docs.keys()) {
+    if (name.startsWith("rules/") && !listed.has(name)) {
+      throw new GuidelineError(`${name} が INDEX.md の文書の一覧に載っていない`);
+    }
+  }
+  for (const name of listed) {
+    if (!docs.has(name)) {
+      throw new GuidelineError(`INDEX.md に載っている ${name} がない`);
+    }
+  }
+}
+
+/**
  * 全文を確かめ、手順に入れる部分を作る
  * @param {string} text review-input の出力
  */
@@ -90,6 +125,7 @@ export function buildPromptPart(text) {
       throw new GuidelineError(`${name} の中身が空`);
     }
   }
+  checkDocList(docs);
   return IN_PROMPT.map(
     (name) => `---\n\n以下は dev-guideline の ${name} の全文\n\n${docs.get(name)}\n`,
   ).join("\n");

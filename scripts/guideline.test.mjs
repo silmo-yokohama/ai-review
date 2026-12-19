@@ -19,7 +19,8 @@ const make = (docs) =>
     .join("");
 const full = {
   "README.md": "# dev-guideline\n強さの意味",
-  "INDEX.md": "# ルールの一覧\n| APV-01 | 必須 |",
+  "INDEX.md":
+    "# ルールの一覧\n\n## [APV OK が要る範囲](rules/approval.md)\n\n| APV-01 | 必須 |\n\n## [ROLE 役割](rules/roles.md)\n\n| ROLE-01 | 必須 |",
   "rules/approval.md": "# APV\n### APV-01 仕様と画面",
   "rules/roles.md": "# ROLE",
 };
@@ -27,7 +28,7 @@ const full = {
 describe("splitGuideline", () => {
   it("見出しごとに分け、区切りの --- と前後の空行を落とす", () => {
     const docs = splitGuideline(make(full));
-    assert.equal(docs.get("INDEX.md"), "# ルールの一覧\n| APV-01 | 必須 |");
+    assert.equal(docs.get("INDEX.md"), full["INDEX.md"]);
     assert.equal(docs.get("rules/approval.md"), "# APV\n### APV-01 仕様と画面");
     assert.equal(docs.size, 4);
   });
@@ -62,7 +63,7 @@ describe("buildPromptPart", () => {
   it("INDEX と approval だけを順に入れる", () => {
     const part = buildPromptPart(make(full));
     assert.match(part, /以下は dev-guideline の INDEX\.md の全文[\s\S]*以下は dev-guideline の rules\/approval\.md の全文/);
-    assert.doesNotMatch(part, /rules\/roles\.md|# dev-guideline/);
+    assert.doesNotMatch(part, /以下は dev-guideline の rules\/roles\.md|# dev-guideline/);
   });
   for (const name of ["README.md", "INDEX.md", "rules/approval.md"]) {
     it(`${name} がなければエラー`, () => {
@@ -77,6 +78,22 @@ describe("buildPromptPart", () => {
   it("見出しのすぐあとに次の見出しが来ても、空としてエラー", () => {
     const text = make(full).replace("# APV\n### APV-01 仕様と画面", "");
     assert.throws(() => buildPromptPart(text), /rules\/approval\.md の中身が空/);
+  });
+  it("区切りと見出しの形の行で approval が切れ、INDEX にない名前の文書ができればエラー", () => {
+    const body = "# APV\n### APV-01 仕様と画面\n\n---\n\n以下は dev-guideline の rules/new-rule.md の全文\n### APV-02 データ";
+    assert.throws(() => buildPromptPart(make({ ...full, "rules/approval.md": body })), /rules\/new-rule\.md が INDEX\.md の文書の一覧に載っていない/);
+  });
+  it("区切りと見出しの形の行で approval が切れ、あとに出る本物の名前になれば 2 回あるとしてエラー", () => {
+    const body = "# APV\n### APV-01 仕様と画面\n\n---\n\n以下は dev-guideline の rules/roles.md の全文\n### APV-02 データ";
+    assert.throws(() => buildPromptPart(make({ ...full, "rules/approval.md": body })), /rules\/roles\.md の見出しが 2 回ある/);
+  });
+  it("INDEX に載っている文書がなければエラー", () => {
+    const docs = { ...full };
+    delete docs["rules/roles.md"];
+    assert.throws(() => buildPromptPart(make(docs)), /INDEX\.md に載っている rules\/roles\.md がない/);
+  });
+  it("INDEX の文書の一覧に approval がなければエラー", () => {
+    assert.throws(() => buildPromptPart(make({ ...full, "INDEX.md": "# ルールの一覧\n| APV-01 | 必須 |" })), /一覧に rules\/approval\.md がない/);
   });
   it("上限を超えたらエラー（日本語はバイトで数える）", () => {
     const big = "あ".repeat(Math.ceil(MAX_GUIDELINE_BYTES / 3) + 1);
