@@ -89,7 +89,7 @@ jobs:
       # dev-guideline の版を上げるときは、この SHA と注記を直す PR を出す（README.md の開発の共通の決まり）
       - name: 開発の共通の決まりを読む
         id: guideline
-        uses: silmo-yokohama/dev-guideline/review-input@DEV_GUIDELINE_SHA # v1.0.1
+        uses: silmo-yokohama/dev-guideline/review-input@72566e10c61ab0a3c0a1a5af7c8db460ec0a6ebf # v1.0.1
 
       # 共通の手順と判定のスクリプトは、このリポジトリの同じ版から読む。PR のブランチからは読まないので、PR が自分のレビューの手順を緩められない。
       # 担当と OK の一覧は、PR の base のコミットのものを読む（README.md の担当と OK の一覧）。
