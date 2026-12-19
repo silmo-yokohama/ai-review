@@ -43,11 +43,12 @@ runs:
         # 手順には、OK が要る範囲（rules/approval.md）と、全ルールの ID と強さ（INDEX.md）だけを入れる。
         # 要る文書が欠けている、中身が空、全文が大きすぎるときは、決まりを読めないまま OK が要らないと見なさないよう止める。
         # ほかの文書の欠けは、dev-guideline の review-input が止める（README.md の版の決まり）
+        # 置き場所の正本はこの 2 行。スクリプトには全文を置くファイルを渡す
         guide_dir="${RUNNER_TEMP}/dev-guideline"
         guide_file="${guide_dir}/all.md"
         rm -rf "${guide_dir}"
         part_file="${RUNNER_TEMP}/dev-guideline-part.txt"
-        if ! printf '%s' "${GUIDELINE}" | node "${GITHUB_ACTION_PATH}/../scripts/guideline.mjs" "${guide_dir}" > "${part_file}"; then
+        if ! printf '%s' "${GUIDELINE}" | node "${GITHUB_ACTION_PATH}/../scripts/guideline.mjs" "${guide_file}" > "${part_file}"; then
           echo "::error::開発の共通の決まり（dev-guideline）を読めなかったので、レビューしない"
           exit 1
         fi

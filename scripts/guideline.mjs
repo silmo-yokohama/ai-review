@@ -1,15 +1,19 @@
 // 仕様: README.md#動き方
-// 開発の共通の決まり（dev-guideline の review-input の出力）を受け取り、全文をファイルに置き、
+// 開発の共通の決まり（dev-guideline の review-input の出力）を受け取り、全文を渡されたファイルに置き、
 // まとめ役の手順に入れる部分（INDEX.md と rules/approval.md）を標準出力に出す。
 // 決まりを読めないまま OK が要らないと見なさないため、要る文書が欠けている、中身が空、大きすぎるときは、理由を出して 1 で終わる。
 // 外の部品は使わない（Node の標準だけ）。
-//   使い方: printf '%s' "$GUIDELINE" | node scripts/guideline.mjs 置くフォルダ
+//   使い方: printf '%s' "$GUIDELINE" | node scripts/guideline.mjs 置くファイル
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname } from "node:path";
 import { pathToFileURL } from "node:url";
 
 // review-input が文書ごとに置く見出しの形。dev-guideline の review-input/action.yml と合わせる（README.md の版の決まり）
 const MARKER = /^以下は dev-guideline の (.+) の全文$/;
+// 見出しとして扱う名前の形。review-input が出すのは README.md、INDEX.md、rules/ の文書だけ
+const NAME = /^(README\.md|INDEX\.md|rules\/[a-z0-9-]+\.md)$/;
+// review-input が見出しの前に置く区切り（空行、---、空行）。この直後の行だけを見出しとして扱う
+const SEPARATOR = ["", "---", ""];
 // 必ずなければならない文書。手順に入れるものと、強さと上書きの意味を書いた README
 export const REQUIRED = ["README.md", "INDEX.md", "rules/approval.md"];
 // 手順に入れる文書。順に並べる
@@ -20,7 +24,11 @@ export const MAX_GUIDELINE_BYTES = 110000;
 export class GuidelineError extends Error {}
 
 /**
- * 全文を、見出しごとの文書に分ける。文書の区切りの `---` と前後の空行は中身に入れない
+ * 全文を、見出しごとの文書に分ける。
+ * 見出しとして扱うのは、区切り（空行、---、空行）の直後にある見出しの形の行だけ。
+ * 文書の本文の中に見出しの形の行があっても、区切りの直後でなければ本文として残す（文書が黙って切れないように）。
+ * 区切りの直後の見出しの名前が README.md、INDEX.md、rules/*.md の形でなければエラーにする。
+ * 文書の区切りと前後の空行は中身に入れない
  * @param {string} text review-input の出力
  * @returns {Map<string, string>} 文書の名前から中身へ
  */
@@ -30,17 +38,27 @@ export function splitGuideline(text) {
   let lines = [];
   const flush = () => {
     if (name === null) return;
-    // 次の文書の前に review-input が置く区切り（空行、---、空行）を落とす
-    while (lines.length > 0 && /^(---)?\s*$/.test(lines.at(-1))) lines.pop();
+    while (lines.length > 0 && lines.at(-1).trim() === "") lines.pop();
     while (lines.length > 0 && lines[0].trim() === "") lines.shift();
     if (docs.has(name)) {
       throw new GuidelineError(`${name} の見出しが 2 回ある`);
     }
     docs.set(name, lines.join("\n"));
   };
-  for (const line of text.split("\n")) {
+  const all = text.split("\n");
+  for (let i = 0; i < all.length; i += 1) {
+    const line = all[i];
     const hit = MARKER.exec(line);
-    if (hit) {
+    // 直前の 3 行が区切りかどうか。最初の文書の前も、review-input は同じ区切りを置く
+    const afterSeparator =
+      i >= SEPARATOR.length &&
+      SEPARATOR.every((sep, k) => all[i - SEPARATOR.length + k].trim() === sep);
+    if (hit && afterSeparator) {
+      if (!NAME.test(hit[1])) {
+        throw new GuidelineError(`見出しの名前「${hit[1]}」が README.md、INDEX.md、rules/*.md の形でない`);
+      }
+      // 見出しの前に置かれた区切りは、前の文書の中身に入れない
+      lines.splice(lines.length - SEPARATOR.length, SEPARATOR.length);
       flush();
       name = hit[1];
       lines = [];
@@ -79,7 +97,7 @@ export function buildPromptPart(text) {
 
 /**
  * コマンドの入り口
- * @param {string[]} args 置くフォルダ
+ * @param {string[]} args 全文を置くファイル
  * @param {{input?: string, write?: (text: string) => void, error?: (text: string) => void}} [deps] テストで差し替える口
  * @returns {number} 終わりのコード
  */
@@ -91,13 +109,13 @@ export function main(
     error = (text) => process.stderr.write(text),
   } = {},
 ) {
-  const [dir] = args;
+  const [file] = args;
   try {
-    if (!dir) throw new GuidelineError("置くフォルダが渡されていない");
+    if (!file) throw new GuidelineError("全文を置くファイルが渡されていない");
     const text = input ?? readFileSync(0, "utf8");
     const part = buildPromptPart(text);
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, "all.md"), text);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, text);
     write(part);
     return 0;
   } catch (e) {

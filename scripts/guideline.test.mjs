@@ -38,6 +38,24 @@ describe("splitGuideline", () => {
   it("同じ見出しが 2 回あればエラー", () => {
     assert.throws(() => splitGuideline(make(full) + make({ "INDEX.md": "x" })), GuidelineError);
   });
+  it("本文の途中にある見出しの形の行は、区切りの直後でなければ本文として残す", () => {
+    const body = "# APV\n### APV-01 仕様と画面\n以下は dev-guideline の 例.md の全文\n### APV-02 データ";
+    const docs = splitGuideline(make({ ...full, "rules/approval.md": body }));
+    assert.equal(docs.get("rules/approval.md"), body);
+    assert.equal(docs.has("例.md"), false);
+  });
+  it("コードブロックの中の見出しの形の行も、区切りの直後でなければ残る", () => {
+    const body = "# APV\n```\n以下は dev-guideline の rules/x.md の全文\n```\n### APV-02 データ";
+    const docs = splitGuideline(make({ ...full, "rules/approval.md": body }));
+    assert.equal(docs.get("rules/approval.md"), body);
+  });
+  it("区切りの直後の見出しの名前が決まった形でなければエラー", () => {
+    assert.throws(() => splitGuideline(make({ ...full, "例.md": "x" })), /の形でない/);
+  });
+  it("区切りの直後に既にある名前の見出しが来れば、2 回あるとしてエラー（黙って切れない）", () => {
+    const body = "# APV\n\n---\n\n以下は dev-guideline の INDEX.md の全文\n\n### APV-02 データ";
+    assert.throws(() => splitGuideline(make({ ...full, "rules/approval.md": body })), /2 回ある/);
+  });
 });
 
 describe("buildPromptPart", () => {
@@ -67,18 +85,18 @@ describe("buildPromptPart", () => {
 });
 
 describe("main", () => {
-  it("全文をファイルに置き、手順の部分を出して 0 で終わる", () => {
-    const dir = join(mkdtempSync(join(tmpdir(), "guideline-")), "dev-guideline");
+  it("全文を渡されたファイルに置き、手順の部分を出して 0 で終わる", () => {
+    const file = join(mkdtempSync(join(tmpdir(), "guideline-")), "dev-guideline", "all.md");
     let out = "";
-    const code = main([dir], { input: make(full), write: (t) => { out += t; }, error: () => {} });
+    const code = main([file], { input: make(full), write: (t) => { out += t; }, error: () => {} });
     assert.equal(code, 0);
-    assert.equal(readFileSync(join(dir, "all.md"), "utf8"), make(full));
+    assert.equal(readFileSync(file, "utf8"), make(full));
     assert.match(out, /rules\/approval\.md の全文/);
   });
   it("読めないときは理由を出して 1 で終わり、何も出さない", () => {
     let out = "";
     let err = "";
-    const code = main(["/tmp/x"], { input: "", write: (t) => { out += t; }, error: (t) => { err += t; } });
+    const code = main(["/tmp/x/all.md"], { input: "", write: (t) => { out += t; }, error: (t) => { err += t; } });
     assert.equal(code, 1);
     assert.equal(out, "");
     assert.match(err, /dev-guideline）を読めなかった: README\.md がない/);
