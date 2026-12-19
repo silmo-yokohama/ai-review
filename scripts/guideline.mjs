@@ -1,7 +1,8 @@
 // 仕様: README.md#動き方
 // 開発の共通の決まり（dev-guideline の review-input の出力）を受け取り、全文を渡されたファイルに置き、
 // まとめ役の手順に入れる部分（INDEX.md と rules/approval.md）を標準出力に出す。
-// 決まりを読めないまま OK が要らないと見なさないため、要る文書が欠けている、中身が空、大きすぎるときは、理由を出して 1 で終わる。
+// 決まりを読めないまま OK が要らないと見なさないため、要る文書が欠けている、中身が空、大きすぎる、見出しが合わない、
+// 文書の顔ぶれが INDEX.md の一覧と合わないときは、理由を出して 1 で終わる。
 // 外の部品は使わない（Node の標準だけ）。
 //   使い方: printf '%s' "$GUIDELINE" | node scripts/guideline.mjs 置くファイル
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -90,9 +91,7 @@ export function checkDocList(docs) {
       .map((line) => INDEX_DOC.exec(line)?.[1])
       .filter(Boolean),
   );
-  if (!listed.has("rules/approval.md")) {
-    throw new GuidelineError("INDEX.md の文書の一覧に rules/approval.md がない");
-  }
+  // rules/approval.md は REQUIRED で必ずあるので、一覧に載っていなければ下の確かめで止まる
   for (const name of docs.keys()) {
     if (name.startsWith("rules/") && !listed.has(name)) {
       throw new GuidelineError(`${name} が INDEX.md の文書の一覧に載っていない`);

@@ -93,7 +93,7 @@ describe("buildPromptPart", () => {
     assert.throws(() => buildPromptPart(make(docs)), /INDEX\.md に載っている rules\/roles\.md がない/);
   });
   it("INDEX の文書の一覧に approval がなければエラー", () => {
-    assert.throws(() => buildPromptPart(make({ ...full, "INDEX.md": "# ルールの一覧\n| APV-01 | 必須 |" })), /一覧に rules\/approval\.md がない/);
+    assert.throws(() => buildPromptPart(make({ ...full, "INDEX.md": "# ルールの一覧\n| APV-01 | 必須 |" })), /rules\/approval\.md が INDEX\.md の文書の一覧に載っていない/);
   });
   it("上限を超えたらエラー（日本語はバイトで数える）", () => {
     const big = "あ".repeat(Math.ceil(MAX_GUIDELINE_BYTES / 3) + 1);
