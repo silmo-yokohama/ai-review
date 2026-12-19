@@ -669,6 +669,39 @@ const basePr = (changedFiles, ref = "main") => ({
 });
 
 describe("run", () => {
+  const withOverride = `${rulesText}overrides:\n  - rule: DEP-03\n    reason: 画像の部品が要るため\n`;
+
+  it("base が既定のブランチなら、base の一覧の上書きを出す", () => {
+    const { api } = fakeApi({ pr: basePr(1), rulesText: withOverride, files: [{ filename: "a.md" }] });
+    const text = run("o/r", "7", { api });
+    assert.match(text, /- 標準の上書き: あり\n  - DEP-03: "画像の部品が要るため"/);
+  });
+
+  it("base が既定のブランチでなく、base の一覧にだけ上書きがあれば、上書きを出さない", () => {
+    const { api } = fakeApi({
+      pr: basePr(1, "feature"),
+      rulesText: withOverride,
+      rulesByRef: { main: rulesText },
+      files: [{ filename: "a.md" }],
+    });
+    assert.match(run("o/r", "7", { api }), /- 標準の上書き: なし/);
+  });
+
+  it("base の一覧が使えず既定のブランチの一覧だけで当てるときは、既定のブランチの上書きを出す", () => {
+    const { api } = fakeApi({
+      pr: basePr(1, "feature"),
+      rulesText: "approval: yes\n",
+      rulesByRef: { main: withOverride },
+      files: [{ filename: "a.md" }],
+    });
+    assert.match(run("o/r", "7", { api }), /- 標準の上書き: あり\n  - DEP-03:/);
+  });
+
+  it("変わったファイルを読みきれないときも、上書きの行を出す", () => {
+    const { api } = fakeApi({ pr: basePr(3001), rulesText: withOverride, files: [{ filename: "a.md" }] });
+    assert.match(run("o/r", "7", { api }), /- 標準の上書き: あり/);
+  });
+
   it("一覧を base のコミットから読み、2 ページにまたがるファイルをつなぐ", () => {
     const files = Array.from({ length: 150 }, (_, i) => ({
       filename: i === 149 ? "supabase/migrations/1.sql" : `docs/${i}.md`,
