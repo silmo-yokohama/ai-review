@@ -6,8 +6,9 @@ name: AI review
 
 on:
   pull_request:
-    # ラベルを使わない（label を空にする）なら labeled は外す
-    types: [opened, reopened, ready_for_review, synchronize, labeled]
+    # ラベルを使わない（label を空にする）なら labeled は外す。
+    # push（synchronize）では呼ばない。再レビューは作業する AI が頼んだときだけ動かす（ai-review の README の動き方）
+    types: [opened, reopened, ready_for_review, labeled]
   workflow_dispatch:
     inputs:
       pr_number:

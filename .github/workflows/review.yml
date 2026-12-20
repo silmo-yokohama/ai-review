@@ -3,9 +3,10 @@
 # 各リポジトリの .github/workflows/ai-review.yml から、版のタグ（@v1 など）で呼ぶ。ひな形は templates/ai-review.yml。
 # きっかけ（PR のイベントと手で流す再レビュー）は呼び出し元で決め、ここではレビューするかどうかを決めて回す。
 # - label を渡したリポジトリは、そのラベルが付いた下書きでない PR だけをレビューする。空なら下書きでない PR すべて
-# - Dependabot が自分で push したとき（作り直し、まとめた PR への版の追加）は動かない。マージの前にラベルを付け直す
-# - 指摘に理由を返しただけで push する直しがないときは、呼び出し元の Actions から PR の番号を渡して手で流す（main からだけ）。
-#   手で流したときは、同じコミットへのレビューがあっても、返した理由を読んでレビューし直す
+# - 自動で動くのは、PR を作ったとき、開き直したとき、下書きを外したとき、ラベルを付けたときだけ。push では動かない
+#   （Dependabot の push も同じ。マージの前に頼み直す）。直したあとの再レビューは、作業する AI が頼んだときだけ動かす
+#   （tools/request-review.mjs。下書きに戻して外すか、呼び出し元の Actions から PR の番号を渡して手で流す。手で流すのは main からだけ）。
+#   頼まれたとき（下書きを外したときと手で流したとき）は、同じコミットへのレビューがあっても、返した理由を読んでレビューし直す
 # 認証は SilMo さんのサブスクの OAuth トークン。トークンは AWS のパラメータストアに 1 つだけ置き、
 # 動くたびに OIDC で AWS にログインして読む（AWS の役割と、トークンの置き方と入れ替え方は silmo-yokohama/infra）。
 name: AI review
@@ -34,13 +35,15 @@ jobs:
     # 手で流すのは main からだけにする。間違えてほかのブランチから流したときの止め。
     # 手で流すと、選んだブランチの呼び出し元のワークフローがそのまま動くので、この if は守りの境目ではない。
     # ほかのブランチから手で流した実行にトークンを渡さないのは、infra の役割の条件（sub）のほう
+    # PR のイベントは、下の 4 つのときだけ動かす。push（synchronize）は呼び出し元が送ってきても動かさない。
+    # 動かさないジョブは Actions の時間に数えられないので、各リポジトリの呼び出し口は変えなくてよい
     if: >-
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
       || (github.event_name == 'pull_request'
+          && contains(fromJSON('["opened", "reopened", "ready_for_review", "labeled"]'), github.event.action)
           && !github.event.pull_request.draft
           && (inputs.label == '' || contains(github.event.pull_request.labels.*.name, inputs.label))
-          && (github.event.action != 'labeled' || (inputs.label != '' && github.event.label.name == inputs.label))
-          && !(github.event.action == 'synchronize' && github.actor == 'dependabot[bot]'))
+          && (github.event.action != 'labeled' || (inputs.label != '' && github.event.label.name == inputs.label)))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -57,9 +60,9 @@ jobs:
     needs: guideline
     concurrency:
       # 同じ PR で新しく動いたら、前のレビューを止めて新しいほうだけを回す。
-      # レビューに使うラベル以外が付いたとき（Dependabot の dependencies など）と、Dependabot が自分で push したときと、
-      # main 以外から手で流したときは別のグループにし、動いているレビューを止めないようにする
-      group: ai-review-${{ github.repository }}-${{ github.event.pull_request.number || github.event.inputs.pr_number }}-${{ github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main' && 'other-dispatch' || github.event.action == 'labeled' && github.event.label.name != inputs.label && format('other-{0}', github.event.label.name) || github.event.action == 'synchronize' && github.actor == 'dependabot[bot]' && 'other-dependabot-push' || 'review' }}
+      # レビューに使うラベル以外が付いたとき（Dependabot の dependencies など）と、push したときと、
+      # main 以外から手で流したときは別のグループにし、動いているレビューを止めないようにする（どれもレビューは動かない）
+      group: ai-review-${{ github.repository }}-${{ github.event.pull_request.number || github.event.inputs.pr_number }}-${{ github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main' && 'other-dispatch' || github.event.action == 'labeled' && github.event.label.name != inputs.label && format('other-{0}', github.event.label.name) || github.event.action == 'synchronize' && 'other-push' || 'review' }}
       cancel-in-progress: true
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -112,7 +115,8 @@ jobs:
         with:
           repository: ${{ github.repository }}
           pr-number: ${{ github.event.pull_request.number || github.event.inputs.pr_number }}
-          manual: ${{ github.event_name == 'workflow_dispatch' }}
+          # 頼まれたレビュー: 手で流したときと、下書きを外したとき（tools/request-review.mjs が下書きに戻して外す）
+          manual: ${{ github.event_name == 'workflow_dispatch' || github.event.action == 'ready_for_review' }}
           token: ${{ github.token }}
           guideline: ${{ needs.guideline.outputs.text }}
 
