@@ -16,7 +16,7 @@ infra（silmo-yokohama/infra）は性質が違うので、どちらも使わず�
 | 判定のスクリプト                 | [scripts/judge-review.mjs](scripts/judge-review.mjs)           | 担当と OK の一覧から、OK が要るかと回す担当を決める（[担当と OK の一覧](#担当と-ok-の一覧)）                                               |
 | 動かす設定（再利用ワークフロー） | [.github/workflows/review.yml](.github/workflows/review.yml)   | レビューするかどうか、権限、AWS へのログイン、使ってよい道具                                                                               |
 | 版を配るワークフロー             | [.github/workflows/release.yml](.github/workflows/release.yml) | main へのマージで、版のタグを付け、`v1` を進める                                                                                           |
-| 指摘を受けた AI の応え方         | [docs/handling-findings.md](docs/handling-findings.md)         | 妥当かどうかの確かめ方、返信の形、手で流す再レビュー、提案の issue と棚卸し                                                                |
+| 指摘を受けた AI の応え方         | [docs/handling-findings.md](docs/handling-findings.md)         | 妥当かどうかの確かめ方、返信の形、再レビューの頼み方と頼む前のセルフレビュー、提案の issue と棚卸し                                      |
 | 作業する AI の道具               | [tools/](tools/)                                               | PR を出す、指摘に返信して畳む、提案を issue に回す、PR の状態を見る、条件を確かめてマージする（[作業する AI の道具](#作業する-ai-の道具)） |
 | 開発の共通の決まり               | [dev-guideline](https://github.com/silmo-yokohama/dev-guideline/blob/v1/README.md)                               | 役割、OK が要る範囲、流れ、作業する AI、安全、品質、文書、お金。まとめ役に全文を渡す                                                       |
 | 呼び出し口のひな形               | [templates/ai-review.yml](templates/ai-review.yml)             | 各リポジトリの `.github/workflows/ai-review.yml`                                                                                           |
@@ -29,11 +29,12 @@ infra（silmo-yokohama/infra）は性質が違うので、どちらも使わず�
 
 ## 動き方
 
-- 呼び出し口が、PR を作ったとき、開き直したとき、下書きを外したとき、push したとき、ラベルを付けたときに、このリポジトリの再利用ワークフローを呼ぶ
+- 呼び出し口が、PR を作ったとき、開き直したとき、下書きを外したとき、ラベルを付けたときに、このリポジトリの再利用ワークフローを呼ぶ
+- レビューが動くのは、この 4 つのときと、手で流したときだけ。push では動かない。前からの呼び出し口が push のときも呼ぶが、再利用ワークフローのジョブが動かないので、Actions の時間を使わない（[決定記録 0009](docs/decisions/ai-review/0009-review-on-request.md)）。直したあとの再レビューは、作業する AI がセルフレビューをしてから `request-review.mjs` で頼む（[指摘を受けたとき](docs/handling-findings.md)）
 - `label` を渡したリポジトリでは、そのラベル（例: `app-change`）が付いた下書きでない PR だけをレビューする。空なら下書きでない PR すべて
 - 同じ PR で新しく始まると、前のレビューは止まり、新しいほうだけが動く。同じコミットをもう一度レビューすることはしない
-- 指摘に理由を返しただけで push する直しがないときは、呼び出し口の Actions を、PR の番号を渡して main から手で流す（[指摘を受けたとき](docs/handling-findings.md)）。このときだけは、同じコミットでも、返した理由を読んでレビューし直す
-- Dependabot が自分で push したとき（ほかの PR とぶつかって作り直したとき、まとめた PR に新しい版を足したとき）は動かない。マージの条件は最新のコミットへのレビューなので、マージの前にラベルを外して付け直す
+- 作業する AI が頼んだレビュー（下書きを外したとき、手で流したとき）だけは、同じコミットでも、返した理由を読んでレビューし直す。指摘に理由を返しただけで push する直しがないときに使う。手で流すのは main からだけで、infra の役割の条件に載っているリポジトリだけ（[トークンと AWS の役割](#トークンと-aws-の役割)）
+- Dependabot が自分で push したとき（ほかの PR とぶつかって作り直したとき、まとめた PR に新しい版を足したとき）は動かない。マージの条件は最新のコミットへのレビューなので、マージの前に `request-review.mjs` で頼み直す（ラベルを使うリポジトリは、ラベルを外して付け直してもよい）
 - 対象のリポジトリの担当と OK の一覧（`.github/ai-review-rules.yml`）を、PR の base のコミットから読み、このリポジトリの呼ばれた版のスクリプトで、OK が要る項目と回す担当を決めて、まとめ役に渡す。まとめ役は、そこから外せず、足すことだけができる。判定できなかったときは、今までどおり AI が判断し、そのことをレビュー本文に書く（[担当と OK の一覧](#担当と-ok-の一覧)）
 - 共通の手順は、このリポジトリの呼ばれた版から読む。開発の共通の決まり（dev-guideline の README、INDEX、`rules/` の全文）は、再利用ワークフローの `guideline` ジョブが、コミットで固定した版の dev-guideline から読む。どちらも PR のブランチからは読まないので、PR が自分のレビューの手順や OK の判断を緩められない。`guideline` ジョブは、中身をこのリポジトリのレビューで確かめられない非公開の action を動かすので、読む権限だけで動かし、AWS へのログインと PR への書き込みの権限を持つ `review` ジョブから切り離している。dev-guideline を取り込めないとき（dev-guideline の review-input は、文書が 1 つでも欠ければ失敗する）と、手順を渡す action（[prompt/action.yml](prompt/action.yml)）が README、INDEX、`rules/approval.md` の見出しを見つけられない、文書の中身が空、文書の顔ぶれが INDEX の一覧と合わないときは、ジョブが止まってレビューが出ない。決まりを読めないまま OK が要らないと見なさないため。dev-guideline を取り込めたかは、Actions の `guideline` ジョブ（review-input が文書を読めたか）と、`review` ジョブの「レビューの手順を読む」ステップ（見出し、中身、文書の顔ぶれ、大きさの確かめ）の両方が成功したかで分かる。手順を渡す action は、全文を `runner.temp` の下のファイルに置いてまとめ役が読めるようにし（[scripts/guideline.mjs](scripts/guideline.mjs)）、手順には INDEX と `rules/approval.md` だけを入れる。環境変数は 1 つ 128KiB（131,072 バイト）までで、全文は今も `guideline` ジョブから action へ環境変数で渡り、手順は claude-code-action へ環境変数で渡る。そのため、全文が 110,000 バイトを超えたとき、手順が 110,000 バイトを超えたときは、上限の手前で分かる理由で止める。`.github/ai-review.md` と、各リポジトリが文書に書いた OK の範囲の当てはめは、まとめ役が PR のブランチのものを読み、共通の範囲と一覧に足すものとしてだけ使う
 - まとめ役は、担当の指摘を反証役（サブエージェント）に渡し、正しいか、レベルは妥当か、提案なら言う価値があるか、直したときの恩恵と範囲を確かめさせてから、最後の判断をする。外した指摘とレベルを変えた指摘は、理由付きでレビュー本文に残す
@@ -102,6 +103,7 @@ node "$d/tools/pr-status.mjs" --pr 12
 | `open-pr.mjs`           | 本文の「SilMo さんの OK」の書き出しが「要る」か「要らない」になっているかを確かめて、PR を出す。下書きで出し、`--label` のラベルを付けてから下書きを外す（`--draft` なら下書きのまま）                           | [PR の流れ](https://github.com/silmo-yokohama/dev-guideline/blob/v1/rules/workflow.md#flow-08)                                                      |
 | `reply-findings.mjs`    | JSON のファイル（`[{"comment": 番号, "body": "返信"}]`）の返信を指摘のコメントに付け、スレッドを畳む。畳むのだけ失敗したら `--only-resolve` でやり直す                                                           | [指摘を受けたとき](docs/handling-findings.md) の 5 と 6                                       |
 | `proposal-to-issue.mjs` | 提案を 1 件、ラベル「AI レビューの提案」の issue にし、提案のコメントに返信して畳む。同じファイルの issue があれば止まって一覧を出すので、読んで、同じ趣旨なら `--append 番号`、違えば `--new` を付けて流し直す  | [提案を issue に回す](docs/handling-findings.md#提案を-issue-に回す)                          |
+| `request-review.mjs`    | PR を下書きに戻してから外し、AI レビューを頼む（push ではレビューが動かないため）。下書きの PR は外すだけ                                                                                                         | [指摘を受けたとき](docs/handling-findings.md) の 7                                            |
 | `pr-status.mjs`         | 最新の AI レビュー、自動の検査、畳んでいない指摘、SilMo さんの OK、マージの条件を出す（`--json` も）。何も書き込まない                                                                                           | [マージの条件](https://github.com/silmo-yokohama/dev-guideline/blob/v1/rules/workflow.md#flow-11)                                                |
 | `merge-pr.mjs`          | マージの条件を確かめ、全部そろえば、確かめた先頭のコミットを指定して squash でマージする。main のコミットは、題を「PR のタイトル (#番号)」、本文を PR のコミットの題の箇条書きにする。`--dry-run` は確かめるだけ | [マージの条件](https://github.com/silmo-yokohama/dev-guideline/blob/v1/rules/workflow.md#flow-11)、[PR の流れ](https://github.com/silmo-yokohama/dev-guideline/blob/v1/rules/workflow.md#flow-08) の 5 |
 
@@ -111,7 +113,7 @@ node "$d/tools/pr-status.mjs" --pr 12
 - **AI レビューの見分け方:** AI レビューとして数えるのは、書いた人が `github-actions[bot]`（GitHub Actions が `GITHUB_TOKEN` で書いたもの）で、本文が「## レビュー結果」で始まり、取り下げられていないもの。ほかの人やほかのアプリが同じ見出しで出したレビューは数えない。ただし、これは書いた人の名前を見るだけで、AI レビューのワークフローが出した証明にはならない。同じリポジトリのほかのワークフローや、PR が足したり変えたりしたワークフローも、同じ名前で出せる。そのため、PR が `.github/workflows/` か `.github/actions/` の下に触れる（最後の差分のほか、PR のどれかのコミットで足す、変える、消す、名前を変えるのも含む。base を取り込んだマージのコミットで入ったものも含む）とき、または変わったファイルやコミットを読みきれないときは、AI レビューが何と言っても OK が要るとする。見るのは、今の PR のコミットの一覧にあるコミットだけ。force push で履歴から外したコミットで足したワークフローや、別のブランチの push で動くワークフローは見分けられないので、この守りの外になる。この守りは、書き込みの権限で PR のファイルを動かすワークフローが、この 2 つの場所のほかにないリポジトリでだけ効く（ai-review はそう）。たとえば `pull-requests: write` を持つ CI が PR の `npm test` を流すリポジトリでは、PR が `package.json` を変えるだけで同じ名前のレビューを出せるので、名前での見分けは守りにならない。道具を使うリポジトリは、自分の CI がこの前提を崩していないかを確かめる
 - **終わりのコード:** うまくいけば 0、エラーは 1、`merge-pr.mjs` が条件不足でマージしなかったときは 2、`proposal-to-issue.mjs` が同じファイルの issue を見つけて止まったときは 3
 - **署名:** コメントや issue の後ろに足す文（署名など）は、`--footer-file` にファイルで渡す
-- **スレッドと下書き:** スレッドを畳むのと下書きを外すのは REST に道がないので、GraphQL を使う。クラウドの Claude Code の環境は GraphQL を通さないかわりに `pulls/{番号}/ccr/` の道を用意しているので、そちらを先に試し、GitHub が 404 を返したら GraphQL に切り替える
+- **スレッドと下書き:** スレッドを畳むのと、下書きを外す・戻すのは REST に道がないので、GraphQL を使う。クラウドの Claude Code の環境は GraphQL を通さないかわりに `pulls/{番号}/ccr/` の道を用意しているので、そちらを先に試し、GitHub が 404 を返したら GraphQL に切り替える
 - **権限:** 道具は、動かした人の `gh` の権限で書き込む（PR、コメント、issue、ラベル、マージ）。権限を足すことはしない
 - **テスト:** 偽物の GitHub を使ったテストを、[.github/workflows/check.yml](.github/workflows/check.yml) で PR ごとに回す
 
@@ -161,7 +163,7 @@ AWS のログインの入口と役割（`github-actions-claude-code`）、トー
 2. [templates/ai-review.md](templates/ai-review.md) を `.github/ai-review.md` に写し、中身を書く
 3. [templates/ai-review-rules.yml](templates/ai-review-rules.yml) を `.github/ai-review-rules.yml` に写し、OK が要るファイルと部品、担当を回すときを書く。main に入るまでは、そのリポジトリの PR では判定できず、AI の判断で続く
 4. `label` を使うなら、そのラベルをリポジトリに作る。提案の issue に付ける「AI レビューの提案」のラベルは、作業する AI が最初の提案のときに作る
-5. 手で流す再レビューも使うなら、infra の役割の条件にリポジトリを足す PR を出し、SilMo さんが apply する。役割の権限を広げる変更なので、先に SilMo さんに相談する
+5. Actions から手で流す再レビューも使うなら、infra の役割の条件にリポジトリを足す PR を出し、SilMo さんが apply する。再レビューは `request-review.mjs`（下書きに戻して外す）で頼めるので、なくてもよい。役割の権限を広げる変更なので、先に SilMo さんに相談する
 6. 作業する AI の決まりから [指摘を受けたとき](docs/handling-findings.md) にリンクする。新しいプロジェクトなら、[templates/project/](templates/project/README.md) の型を写し、[共通の決まり](https://github.com/silmo-yokohama/dev-guideline/blob/v1/README.md) を指す
 7. 提案の issue の棚卸し（[提案の棚卸し](docs/handling-findings.md#提案の棚卸し)）を、週 1 回の定期の作業に足すよう SilMo さんに頼む
 
@@ -175,5 +177,5 @@ SilMo さんが行う。
 ## 使用量
 
 - レビューは、SilMo さんのサブスクの使用量から引かれる。担当はサブエージェントで並べて回すので、回す担当の数だけ多く使う。指摘があるときは反証役のサブエージェントも 1 つ回すので、1 回のレビューが 1〜2 分ほど延びる。そのかわり、提案を直すための回がなくなるので、PR あたりの回数は減る。提案の棚卸しの定期の作業も、動くたびに使用量を使う。使用量の上乗せ（usage credits）をオンにしていなければ、上限に当たっても止まるだけで請求はない
-- GitHub Actions の実行時間は、呼び出し元のリポジトリで数える。非公開リポジトリの無料の枠は、アカウント全体で月 2,000 分ほど。1 回のレビューは 2〜6 分ほどで、30 分で打ち切る
+- GitHub Actions の実行時間は、呼び出し元のリポジトリで数える。非公開リポジトリの無料の枠は、アカウント全体で月 2,000 分ほど。1 回のレビューは 4〜5 分ほど（2026 年 12 月の中央値。長いと 12 分）で、30 分で打ち切る。push では動かさず、1 回目と、作業する AI が頼んだときだけ動かして、PR あたりの回数を減らす
 - AWS（OIDC の入口、IAM の役割、標準のパラメータ）は無料

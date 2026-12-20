@@ -12,6 +12,7 @@ import {
   main as proposalToIssue,
 } from "./proposal-to-issue.mjs";
 import { main as replyFindings, readReplies } from "./reply-findings.mjs";
+import { main as requestReview } from "./request-review.mjs";
 import {
   fetchAll,
   parseOrigin,
@@ -518,6 +519,112 @@ describe("open-pr", () => {
           deps(() => null),
         ),
       ToolError,
+    );
+  });
+});
+
+describe("request-review", () => {
+  const openPr5 = (extra = {}) => ({
+    number: 5,
+    node_id: "N5",
+    state: "open",
+    draft: false,
+    ...extra,
+  });
+
+  it("下書きに戻してから外し、レビューを動かす（ccr の道）", () => {
+    const { api, calls } = fakeGitHub({
+      "GET repos/o/r/pulls/5": openPr5(),
+      "POST repos/o/r/pulls/5/ccr/convert_to_draft": null,
+      "POST repos/o/r/pulls/5/ccr/ready_for_review": null,
+    });
+    const d = deps(api);
+    assert.equal(requestReview(["--pr", "5"], d), 0);
+    assert.deepEqual(
+      calls.map((call) => `${call.method} ${call.path}`),
+      [
+        "GET repos/o/r/pulls/5",
+        "POST repos/o/r/pulls/5/ccr/convert_to_draft",
+        "POST repos/o/r/pulls/5/ccr/ready_for_review",
+      ],
+    );
+    assert.match(d.output(), /下書きに戻した[\s\S]*下書きを外した/);
+  });
+
+  it("ccr の道がなければ GraphQL で戻して外す", () => {
+    const { api, calls } = fakeGitHub({
+      "GET repos/o/r/pulls/5": openPr5(),
+      "POST graphql": (body) =>
+        body.query.includes("convertPullRequestToDraft")
+          ? {
+              data: {
+                convertPullRequestToDraft: { pullRequest: { isDraft: true } },
+              },
+            }
+          : {
+              data: {
+                markPullRequestReadyForReview: {
+                  pullRequest: { isDraft: false },
+                },
+              },
+            },
+    });
+    assert.equal(requestReview(["--pr", "5"], deps(api)), 0);
+    const graphql = calls.filter((call) => call.path === "graphql");
+    assert.equal(graphql.length, 2);
+    assert.ok(graphql[0].body.query.includes("convertPullRequestToDraft"));
+    assert.ok(graphql[1].body.query.includes("markPullRequestReadyForReview"));
+    assert.ok(graphql.every((call) => call.body.variables.id === "N5"));
+  });
+
+  it("下書きの PR は外すだけ", () => {
+    const { api, calls } = fakeGitHub({
+      "GET repos/o/r/pulls/5": openPr5({ draft: true }),
+      "POST repos/o/r/pulls/5/ccr/ready_for_review": null,
+    });
+    requestReview(["--pr", "5"], deps(api));
+    assert.ok(!calls.some((call) => call.path.includes("convert_to_draft")));
+    assert.ok(calls.some((call) => call.path.includes("ready_for_review")));
+  });
+
+  it("閉じた PR と、下書きに戻せなかったときはエラー", () => {
+    const closed = fakeGitHub({
+      "GET repos/o/r/pulls/5": openPr5({ state: "closed" }),
+    });
+    assert.throws(
+      () => requestReview(["--pr", "5"], deps(closed.api)),
+      /開いていない/,
+    );
+    const failed = fakeGitHub({
+      "GET repos/o/r/pulls/5": openPr5(),
+      "POST graphql": { data: { convertPullRequestToDraft: null } },
+    });
+    assert.throws(
+      () => requestReview(["--pr", "5"], deps(failed.api)),
+      /下書きに戻せなかった/,
+    );
+  });
+
+  it("戻したあとに外せなければ、下書きのまま残ったと伝える", () => {
+    const { api } = fakeGitHub({
+      "GET repos/o/r/pulls/5": openPr5(),
+      "POST repos/o/r/pulls/5/ccr/convert_to_draft": null,
+      "POST graphql": { data: { markPullRequestReadyForReview: null } },
+    });
+    assert.throws(
+      () => requestReview(["--pr", "5"], deps(api)),
+      /下書きのまま残っている/,
+    );
+  });
+
+  it("--pr がなければエラー", () => {
+    assert.throws(
+      () =>
+        requestReview(
+          [],
+          deps(() => null),
+        ),
+      /--pr/,
     );
   });
 });

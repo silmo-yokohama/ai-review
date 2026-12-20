@@ -16,7 +16,7 @@ inputs:
     description: 対象の PR の番号
     required: true
   manual:
-    description: Actions から手で流した再レビューなら true
+    description: 作業する AI が頼んだレビュー（Actions から手で流したか、下書きを外した）なら true
     required: true
   token:
     description: 対象の PR と、base の担当と OK の一覧を読む GitHub のトークン
@@ -63,7 +63,7 @@ runs:
         {
           echo "リポジトリ: ${REPOSITORY}"
           echo "PR の番号: ${PR_NUMBER}"
-          echo "手で流した再レビュー: ${manual}"
+          echo "頼まれたレビュー: ${manual}"
           echo "開発の共通の決まりのファイル: ${guide_file}"
           echo
           echo "${judged}"

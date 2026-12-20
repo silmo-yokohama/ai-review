@@ -17,6 +17,7 @@
 | [0006](ai-review/0006-judge-with-rules-list.md)       | 担当と OK の一覧をデータで持ち、スクリプトで判定する | 決定             | [README の担当と OK の一覧](../../README.md#担当と-ok-の一覧)                            |
 | [0007](ai-review/0007-tools-for-working-ai.md)        | 作業する AI の道具を、このリポジトリの tools/ に置く | 決定             | [README の作業する AI の道具](../../README.md#作業する-ai-の道具)                        |
 | [0008](ai-review/0008-read-dev-guideline.md)          | 開発の共通の決まりを dev-guideline から固定した版で読む | 決定           | [README の動き方](../../README.md#動き方)                                                |
+| [0009](ai-review/0009-review-on-request.md)           | push ではレビューせず、再レビューは作業する AI が頼んだときだけ動かす | 決定 | [README の動き方](../../README.md#動き方)、[指摘を受けたとき](../handling-findings.md) |
 
 ### 開発の決まり
 
