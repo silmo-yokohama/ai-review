@@ -6,7 +6,7 @@
 
 ## 共通の決まり
 
-SilMo さんの開発リポジトリで共通の決まりは、非公開のリポジトリ [silmo-yokohama/dev-guideline](https://github.com/silmo-yokohama/dev-guideline/blob/v1/README.md) にある。ルールには変わらない ID（例: `AGT-03`）と強さ（必須・標準・推奨）が付いていて、一覧は [INDEX.md](https://github.com/silmo-yokohama/dev-guideline/blob/v1/INDEX.md) にある。作業の前に読む。このリポジトリの決まりと共通の決まりの関係は、共通の [各リポジトリとの関係](https://github.com/silmo-yokohama/dev-guideline/blob/v1/README.md#各リポジトリとの関係) のとおり。
+SilMo さんの開発リポジトリで共通の決まりは、リポジトリ [silmo-yokohama/dev-guideline](https://github.com/silmo-yokohama/dev-guideline/blob/v1/README.md) にある。ルールには変わらない ID（例: `AGT-03`）と強さ（必須・標準・推奨）が付いていて、一覧は [INDEX.md](https://github.com/silmo-yokohama/dev-guideline/blob/v1/INDEX.md) にある。作業の前に読む。このリポジトリの決まりと共通の決まりの関係は、共通の [各リポジトリとの関係](https://github.com/silmo-yokohama/dev-guideline/blob/v1/README.md#各リポジトリとの関係) のとおり。
 
 ```bash
 gh api "repos/silmo-yokohama/dev-guideline/contents/README.md?ref=v1" -H "Accept: application/vnd.github.raw"

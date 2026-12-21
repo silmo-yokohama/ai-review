@@ -10,13 +10,14 @@
 
 | 番号                                                  | 題                                                   | 状態             | 今の形                                                                                   |
 | ----------------------------------------------------- | ---------------------------------------------------- | ---------------- | ---------------------------------------------------------------------------------------- |
-| [0001](ai-review/0001-shared-ai-review-repository.md) | 共通の AI レビューをこのリポジトリで一元管理する     | 決定             | [README](../../README.md)                                                                |
+| [0001](ai-review/0001-shared-ai-review-repository.md) | 共通の AI レビューをこのリポジトリで一元管理する     | 一部変更（0009） | [README](../../README.md)                                                                |
 | [0003](ai-review/0003-stop-review-loop.md)            | 提案は issue に回し、反証役が指摘を確かめる          | 決定             | [共通の手順](../../prompt/review-prompt.md)、[指摘を受けたとき](../handling-findings.md) |
 | [0004](ai-review/0004-release-v1-on-merge.md)         | main へのマージで v1 を進め、版のタグを付ける        | 一部変更（0005） | [README の版の決まり](../../README.md#版の決まり)                                        |
 | [0005](ai-review/0005-release-v1-reads-pulls.md)      | v1 を配るワークフローに PR を読む権限を足す          | 決定             | [README の権限](../../README.md#権限)                                                    |
 | [0006](ai-review/0006-judge-with-rules-list.md)       | 担当と OK の一覧をデータで持ち、スクリプトで判定する | 決定             | [README の担当と OK の一覧](../../README.md#担当と-ok-の一覧)                            |
 | [0007](ai-review/0007-tools-for-working-ai.md)        | 作業する AI の道具を、このリポジトリの tools/ に置く | 決定             | [README の作業する AI の道具](../../README.md#作業する-ai-の道具)                        |
 | [0008](ai-review/0008-read-dev-guideline.md)          | 開発の共通の決まりを dev-guideline から固定した版で読む | 決定           | [README の動き方](../../README.md#動き方)                                                |
+| [0009](ai-review/0009-make-public.md)                 | ai-review を公開する                                 | 決定             | [README の外から読む方へ](../../README.md#外から読む方へ)                                |
 
 ### 開発の決まり
 
