@@ -29,7 +29,6 @@ infra（silmo-yokohama/infra）は性質が違うので、どちらも使わず�
 | 呼び出し口のひな形               | [templates/ai-review.yml](templates/ai-review.yml)             | 各リポジトリの `.github/workflows/ai-review.yml`                                                                                           |
 | 担当と OK の一覧のひな形         | [templates/ai-review-rules.yml](templates/ai-review-rules.yml) | 各リポジトリの `.github/ai-review-rules.yml`                                                                                               |
 | リポジトリだけの部分のひな形     | [templates/ai-review.md](templates/ai-review.md)               | 各リポジトリの `.github/ai-review.md`                                                                                                      |
-| 新しいプロジェクトのひな形       | [templates/project/](templates/project/README.md)              | AGENTS.md、文書の地図、リポジトリだけの決まりの型、PR のひな形                                                                             |
 | 決定記録                         | [docs/decisions/](docs/decisions/README.md)                    | なぜこの形にしたか                                                                                                                         |
 
 各リポジトリに置くのは、呼び出し口の `.github/workflows/ai-review.yml`、担当と OK の一覧の `.github/ai-review-rules.yml`、`.github/ai-review.md`（先に読む文書、リポジトリだけの観点、検査のコマンド）だけ。レビューの前提を書いた文書など、`.github/ai-review.md` が指す文書は、そのリポジトリに置く。
@@ -113,7 +112,7 @@ node "$d/tools/pr-status.mjs" --pr 12
 | `pr-status.mjs`         | 最新の AI レビュー、自動の検査、畳んでいない指摘、SilMo さんの OK、マージの条件を出す（`--json` も）。何も書き込まない                                                                                           | [マージの条件](https://github.com/silmo-yokohama/dev-guideline/blob/v1/rules/workflow.md#flow-11)                                                |
 | `merge-pr.mjs`          | マージの条件を確かめ、全部そろえば、確かめた先頭のコミットを指定して squash でマージする。main のコミットは、題を「PR のタイトル (#番号)」、本文を PR のコミットの題の箇条書きにする。`--dry-run` は確かめるだけ | [マージの条件](https://github.com/silmo-yokohama/dev-guideline/blob/v1/rules/workflow.md#flow-11)、[PR の流れ](https://github.com/silmo-yokohama/dev-guideline/blob/v1/rules/workflow.md#flow-08) の 5 |
 
-- **マージの条件は変えない:** `merge-pr.mjs` が確かめるのは、共通のマージの条件のうち機械で確かめられるもの（検査が全部合格、最新のコミットへの AI レビューがマージ可、ぶつかりがない）と、OK の条件。仕様書と決定記録の条件は機械では確かめられないので、マージの前に作業する AI が見る。道具はそのことを出力に書く
+- **マージの条件は変えない:** `merge-pr.mjs` が確かめるのは、共通のマージの条件のうち機械で確かめられるもの（検査が全部合格、最新のコミットへの AI レビューがマージ可、ぶつかりがない）と、OK の条件。仕様書、設計書、決定記録の条件は機械では確かめられないので、マージの前に作業する AI が見る。道具はそのことを出力に書く
 - **OK がないとマージしない:** 本文の「SilMo さんの OK」か最新の AI レビューが「要る」とする PR（欄がない、はっきりしないとき、AI レビューの OK の行を読めないときも要るとする）と、「受け入れる警告」がある PR は、`--ok` に SilMo さんの OK（言葉か、それがある場所）を渡さないとマージしない。渡した OK はマージのコミットに残す。道具は OK の言葉が本物かを確かめられないので、`--ok` に書けるのは SilMo さん本人から受けた OK だけ
 - **OK の読み方:** 本文の「SilMo さんの OK」は、欄の最初の中身のある行の書き出しの語（「要る」「要らない」）だけで読み、その後ろは理由として読まない。AI レビューは、結果の形の「概要」の `SilMo さんの OK:` の行の頭の語で読む（[AI レビューの手順](prompt/review-prompt.md) の結果の形）
 - **AI レビューの見分け方:** AI レビューとして数えるのは、書いた人が `github-actions[bot]`（GitHub Actions が `GITHUB_TOKEN` で書いたもの）で、本文が「## レビュー結果」で始まり、取り下げられていないもの。ほかの人やほかのアプリが同じ見出しで出したレビューは数えない。ただし、これは書いた人の名前を見るだけで、AI レビューのワークフローが出した証明にはならない。同じリポジトリのほかのワークフローや、PR が足したり変えたりしたワークフローも、同じ名前で出せる。そのため、PR が `.github/workflows/` か `.github/actions/` の下に触れる（最後の差分のほか、PR のどれかのコミットで足す、変える、消す、名前を変えるのも含む。base を取り込んだマージのコミットで入ったものも含む）とき、または変わったファイルやコミットを読みきれないときは、AI レビューが何と言っても OK が要るとする。見るのは、今の PR のコミットの一覧にあるコミットだけ。force push で履歴から外したコミットで足したワークフローや、別のブランチの push で動くワークフローは見分けられないので、この守りの外になる。この守りは、書き込みの権限で PR のファイルを動かすワークフローが、この 2 つの場所のほかにないリポジトリでだけ効く（ai-review はそう）。たとえば `pull-requests: write` を持つ CI が PR の `npm test` を流すリポジトリでは、PR が `package.json` を変えるだけで同じ名前のレビューを出せるので、名前での見分けは守りにならない。道具を使うリポジトリは、自分の CI がこの前提を崩していないかを確かめる
@@ -141,7 +140,7 @@ node "$d/tools/pr-status.mjs" --pr 12
   3. その PR をマージすると、このリポジトリの `v1` が進み、全リポジトリのレビューが新しい版で動く。2 の PR は、版のずれを短くするため、ほかの PR より先に進める
   4. 新しい版を取り込めたかは、3 のマージで `v1` が進んだあと、最初に動いた AI レビューで確かめる。`guideline` ジョブと「レビューの手順を読む」ステップが通り、まとめ役が新しい版の決まり（変わったルールの題など）で判断していれば取り込めている。失敗したときは、上の「前の版へ戻すとき」のとおり SilMo さんが PC から `v1` を前の版のタグのコミットへ戻し、そのあとで SHA を戻す PR か直す PR を出す。取り込めない版のままでは、その PR にもレビューが出ないため
 - **`v2` に移るとき:** `v1` のタグを進め続けるか止めるか、移り終わるまでに OK が要る範囲や安全の決まりをきびしくするときにどう届けるかは、`v2` を作る PR で SilMo さんが決める。決まるまでは `v2` を作らない。そのうえで、次の 2 つを直す。作業する AI とまとめ役が、違う版の決まりで判断しないようにするため
-  1. このリポジトリでは、`v2` のタグを作る PR で、このリポジトリの中で ai-review の版を指す `v1`（`@v1`、`blob/v1/`、`?ref=v1`、版の名前として書いた `v1`。再利用ワークフローの中の `prompt@v1`、`templates/` のリンクや説明を含む）をすべて `v2` に直す。silmo-yokohama/dev-guideline を指す `v1`（`rules/` の移った先の案内、ひな形のリンクと読み方など）は dev-guideline の版なので直さない。外の部品の版の注記（`# v1.0.298` など）、この「`v2` に移るとき」の文、`docs/decisions/`（当時の記録）は直さない。`git grep -n v1 -- . ':!docs/decisions'` の結果を一つずつ見て、直すものを選ぶ。このリポジトリ自身の呼び出し口（`.github/workflows/ai-review.yml`）は、出ている版でレビューするため、`v2` のタグができたあとの PR で移す
+  1. このリポジトリでは、`v2` のタグを作る PR で、このリポジトリの中で ai-review の版を指す `v1`（`@v1`、`blob/v1/`、`?ref=v1`、版の名前として書いた `v1`。再利用ワークフローの中の `prompt@v1`、`templates/` のリンクや説明を含む）をすべて `v2` に直す。silmo-yokohama/dev-guideline を指す `v1`（`rules/` と `templates/project/` の移った先の案内など）は dev-guideline の版なので直さない。外の部品の版の注記（`# v1.0.298` など）、この「`v2` に移るとき」の文、`docs/decisions/`（当時の記録）は直さない。`git grep -n v1 -- . ':!docs/decisions'` の結果を一つずつ見て、直すものを選ぶ。このリポジトリ自身の呼び出し口（`.github/workflows/ai-review.yml`）は、出ている版でレビューするため、`v2` のタグができたあとの PR で移す
   2. 各リポジトリでは、呼び出し口と同じ PR で、共通の決まりへのリンクと読み方を直す（形は [各リポジトリとの関係](https://github.com/silmo-yokohama/dev-guideline/blob/v1/README.md#各リポジトリとの関係) と [読み方](https://github.com/silmo-yokohama/dev-guideline/blob/v1/README.md#読み方) のとおり）
 
 ## トークンと AWS の役割
@@ -171,7 +170,7 @@ AWS のログインの入口と役割（`github-actions-claude-code`）、トー
 3. [templates/ai-review-rules.yml](templates/ai-review-rules.yml) を `.github/ai-review-rules.yml` に写し、OK が要るファイルと部品、担当を回すときを書く。main に入るまでは、そのリポジトリの PR では判定できず、AI の判断で続く
 4. `label` を使うなら、そのラベルをリポジトリに作る。提案の issue に付ける「AI レビューの提案」のラベルは、作業する AI が最初の提案のときに作る
 5. 手で流す再レビューも使うなら、infra の役割の条件にリポジトリを足す PR を出し、SilMo さんが apply する。役割の権限を広げる変更なので、先に SilMo さんに相談する
-6. 作業する AI の決まりから [指摘を受けたとき](docs/handling-findings.md) にリンクする。新しいプロジェクトなら、[templates/project/](templates/project/README.md) の型を写し、[共通の決まり](https://github.com/silmo-yokohama/dev-guideline/blob/v1/README.md) を指す
+6. 作業する AI の決まりから [指摘を受けたとき](docs/handling-findings.md) にリンクする。新しいプロジェクトの文書の型と検査の一式は、dev-guideline の [templates/](https://github.com/silmo-yokohama/dev-guideline/blob/v1/templates/README.md) を写す
 7. 提案の issue の棚卸し（[提案の棚卸し](docs/handling-findings.md#提案の棚卸し)）を、週 1 回の定期の作業に足すよう SilMo さんに頼む
 
 ## 最初に一度だけする設定
