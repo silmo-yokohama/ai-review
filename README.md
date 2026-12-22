@@ -45,7 +45,8 @@ infra（silmo-yokohama/infra）は性質が違うので、どちらも使わず�
 - 共通の手順は、このリポジトリの呼ばれた版から読む。開発の共通の決まり（dev-guideline の README、INDEX、`rules/` の全文）は、再利用ワークフローの `guideline` ジョブが、コミットで固定した版の dev-guideline から読む。どちらも PR のブランチからは読まないので、PR が自分のレビューの手順や OK の判断を緩められない。`guideline` ジョブは、中身を確かめられない別のリポジトリの action を動かすので、読む権限だけで動かし、AWS へのログインと PR への書き込みの権限を持つ `review` ジョブから切り離している。dev-guideline を取り込めないとき（dev-guideline の review-input は、文書が 1 つでも欠ければ失敗する）と、手順を渡す action（[prompt/action.yml](prompt/action.yml)）が README、INDEX、`rules/approval.md` の見出しを見つけられない、文書の中身が空、文書の顔ぶれが INDEX の一覧と合わないときは、ジョブが止まってレビューが出ない。決まりを読めないまま OK が要らないと見なさないため。dev-guideline を取り込めたかは、Actions の `guideline` ジョブ（review-input が文書を読めたか）と、`review` ジョブの「レビューの手順を読む」ステップ（見出し、中身、文書の顔ぶれ、大きさの確かめ）の両方が成功したかで分かる。手順を渡す action は、全文を `runner.temp` の下のファイルに置いてまとめ役が読めるようにし（[scripts/guideline.mjs](scripts/guideline.mjs)）、手順には INDEX と `rules/approval.md` だけを入れる。環境変数は 1 つ 128KiB（131,072 バイト）までで、全文は今も `guideline` ジョブから action へ環境変数で渡り、手順は claude-code-action へ環境変数で渡る。そのため、全文が 110,000 バイトを超えたとき、手順が 110,000 バイトを超えたときは、上限の手前で分かる理由で止める。`.github/ai-review.md` と、各リポジトリが文書に書いた OK の範囲の当てはめは、まとめ役が PR のブランチのものを読み、共通の範囲と一覧に足すものとしてだけ使う
 - まとめ役は、担当の指摘を反証役（サブエージェント）に渡し、正しいか、レベルは妥当か、提案なら言う価値があるか、直したときの恩恵と範囲を確かめさせてから、最後の判断をする。外した指摘とレベルを変えた指摘は、理由付きでレビュー本文に残す
 - 提案は 1 回目のレビューでだけ出し、作業する AI はその PR では直さずに issue に回す。issue は週 1 回の定期の作業で棚卸しし、直すものは 1 本の PR にまとめる（[指摘を受けたとき](docs/handling-findings.md)）
-- AI のレビューとして数えるのは、作者が `github-actions[bot]` で、本文が `## レビュー結果` で始まるものだけ。ほかの人が同じ見出しで書いても数えない。指摘への返事として読むのは、書き込める人（SilMo さんと作業する AI）のコメントだけ
+- AI レビューは、[作業する AI の道具](#作業する-ai-の道具) の「AI レビューの見分け方」のとおりに見分ける（作者と見出しで決め、取り下げたものは数えない）
+- 指摘への返事として読むのは、書き込める人のコメントとレビューだけ。書き込める人とは、コメントの `author_association` が `OWNER`、`MEMBER`、`COLLABORATOR` の人のこと。今は SilMo さんと、SilMo さんのアカウントで書く作業する AI。ほかの人のコメントは、指摘を外す、レベルを下げる、出し直さない理由にしない
 
 ## 担当と OK の一覧
 
@@ -158,7 +159,7 @@ AWS のログインの入口と役割（`github-actions-claude-code`）、トー
 
 - Action は、Claude の GitHub アプリではなく、このジョブだけの GitHub のトークンで動く。ジョブの権限は、コードを読む、PR に書き込む、検査の結果を読む、AWS にログインする、の 4 つだけで、push はできない
 - 判定のスクリプトは、このジョブの GitHub のトークンで、対象の PR と、変わったファイル、コミット、base の一覧を読むだけで、書き込まない
-- ワークフローのうち、タグを書き換えるのは main への push で動く [.github/workflows/release.yml](.github/workflows/release.yml) だけにする（ほかは `contents: read`）。権限は `contents: write` と、PR を読むための `pull-requests: read`。`contents: write` はブランチへの push もできるが、スクリプトはコードを取り出さず、タグの ref を作る・動かすことだけを書き込みに使う。タグの守り（ルールセット）は設定していないので、書き込める人と、`contents: write` を持つワークフローをブランチに足した push からは、タグを動かせる。`.github/` の変更はセキュリティの担当が見る
+- ワークフローのうち、タグを書き換えるのは main への push で動く [.github/workflows/release.yml](.github/workflows/release.yml) だけにする（ほかは `contents: read`）。権限は `contents: write` と、PR を読むための `pull-requests: read`。`contents: write` はブランチへの push もできるが、スクリプトはコードを取り出さず、タグの ref を作る・動かすことだけを書き込みに使う。タグの守り（ルールセット）は設定していないので、push できる人と、`contents: write` を持つワークフローをブランチに足した push からは、タグを動かせる。`.github/` の変更はセキュリティの担当が見る
 - 使ってよい道具は、ファイルを読む道具、結果の `review.json` を書く `Write`、担当を回す `Agent` と `Task`、`gh api`、読むための `git` に、呼び出し口の `extra-allowed-tools` で足した検査のコマンドだけ
 - 検査のコマンドは PR のコードを動かすので、PR のコードからは、このジョブの GitHub のトークン（PR に書き込める）、Claude のトークン、AWS の一時的な鍵（1 時間で切れ、トークンのパラメータを読むことしかできない）が見える。PR を出すのは SilMo さんと作業する AI と Dependabot だけなので、これを受け入れている。フォークから出た PR は AWS へのログインで止まり、検査のコマンドまで進まない
 - PR の中で呼び出し口を書き換えると、その PR のレビューは書き換えた設定で動く。これを止める設定はないので、`.github/` の変更はセキュリティの担当が見る
