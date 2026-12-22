@@ -18,9 +18,10 @@
 | [0007](ai-review/0007-tools-for-working-ai.md)        | 作業する AI の道具を、このリポジトリの tools/ に置く | 決定             | [README の作業する AI の道具](../../README.md#作業する-ai-の道具)                        |
 | [0008](ai-review/0008-read-dev-guideline.md)          | 開発の共通の決まりを dev-guideline から固定した版で読む | 決定           | [README の動き方](../../README.md#動き方)                                                |
 | [0009](ai-review/0009-make-public.md)                 | ai-review を公開する                                 | 決定             | [README の外から読む方へ](../../README.md#外から読む方へ)                                |
+| [0010](ai-review/0010-move-project-templates.md)     | 新しいプロジェクトのひな形を dev-guideline に移す    | 決定             | [README の新しいリポジトリを足すとき](../../README.md#新しいリポジトリを足すとき)        |
 
 ### 開発の決まり
 
 | 番号                                                       | 題                                                                   | 状態 | 今の形                          |
 | ---------------------------------------------------------- | -------------------------------------------------------------------- | ---- | ------------------------------- |
-| [0002](development-rules/0002-shared-development-rules.md) | 開発の共通の決まりをこのリポジトリに置き、まとめ役に OK の範囲を渡す | 一部変更（0008） | [dev-guideline](https://github.com/silmo-yokohama/dev-guideline/blob/v1/README.md) |
+| [0002](development-rules/0002-shared-development-rules.md) | 開発の共通の決まりをこのリポジトリに置き、まとめ役に OK の範囲を渡す | 一部変更（0008、0010） | [dev-guideline](https://github.com/silmo-yokohama/dev-guideline/blob/v1/README.md) |
