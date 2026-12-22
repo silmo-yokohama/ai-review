@@ -2,8 +2,7 @@
 # 共通のレビューの手順（review-prompt.md）に、対象のリポジトリと PR の番号、機械の判定（README の担当と OK の一覧）、
 # 開発の共通の決まり（silmo-yokohama/dev-guideline の全文。再利用ワークフローがコミットで固定して読んだもの）をファイルに置き、OK が要る範囲（rules/approval.md）と INDEX.md を添えて出す。
 # 機械の判定は、このリポジトリの同じ版の scripts/judge-review.mjs で出す。判定できなくても、この action は止めない。
-# 呼び出し元のリポジトリの GitHub のトークンでは、この非公開のリポジトリを checkout できない。
-# action として使うと、GitHub がこのリポジトリの中身ごと取り込むので、手順のファイルを読める。
+# checkout せずに action として使うと、GitHub がこのリポジトリの中身ごと取り込むので、手順のファイルを読める。
 # 再利用ワークフロー（.github/workflows/review.yml）から、同じ版のタグで呼ぶ。
 name: AI review prompt
 description: 共通のレビューの手順を、対象のリポジトリと PR の番号、機械の判定、OK が要る範囲を添えて出す
