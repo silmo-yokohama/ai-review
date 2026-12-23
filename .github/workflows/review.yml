@@ -52,7 +52,7 @@ jobs:
       # コミットの SHA で固定し、版を注記する。dev-guideline の版を上げるときは、この SHA と注記を直す PR を出す（README.md の版の決まり）
       - name: 開発の共通の決まりを読む
         id: read
-        uses: silmo-yokohama/dev-guideline/review-input@93390e4e6e1d10dfec06c9c91cbf3face594d2e1 # v1.0.11
+        uses: silmo-yokohama/dev-guideline/review-input@9081a4064f8db83a2d18350e64fa8e5cc762c65f # v1.0.12
 
   review:
     needs: guideline
