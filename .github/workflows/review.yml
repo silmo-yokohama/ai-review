@@ -24,6 +24,7 @@ on:
 
 permissions: {}
 
+# ジョブの ID は、tools/lib/pr.mjs の AI_REVIEW_RUN が AI レビューの check run を見分けるのに使う。足すとき、変えるときは合わせて直す
 jobs:
   # 開発の共通の決まり（silmo-yokohama/dev-guideline）の全文を読むだけのジョブ。
   # 中身をこのリポジトリのレビューで確かめられない、ほかのリポジトリの action なので、AWS へのログイン（id-token）と

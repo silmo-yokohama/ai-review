@@ -155,13 +155,14 @@ export function latestAiReview(reviews) {
 
 /**
  * AI レビューの check run の名前。再利用ワークフローなので「呼び出し口のジョブ / review.yml のジョブ」になる。
+ * 後ろは .github/workflows/review.yml のジョブの ID と合わせる（テストで突き合わせる）。
  * AI の評価だけを合格の条件にしないため、検査の数に入れない（dev-guideline の QA-01）
  */
-const AI_REVIEW_RUN = / \/ (guideline|review)$/;
+export const AI_REVIEW_RUN = / \/ (guideline|review)$/;
 
 /**
  * コミットの自動の検査をまとめる。待っているもの、落ちたものの名前を返す。
- * total は、AI レビューのほかの検査の数。0 なら合格にしない
+ * total は、AI レビューのほかに回った検査の数。飛ばされたものは数えない。0 なら合格にしない
  * @returns {{passed: boolean, pending: string[], failed: string[], total: number}}
  */
 export function summarizeChecks(checkRuns, combinedStatus) {
@@ -182,8 +183,9 @@ export function summarizeChecks(checkRuns, combinedStatus) {
     }
   }
   const total =
-    checkRuns.filter((run) => !AI_REVIEW_RUN.test(run.name)).length +
-    (combinedStatus?.statuses ?? []).length;
+    checkRuns.filter(
+      (run) => !AI_REVIEW_RUN.test(run.name) && run.conclusion !== "skipped",
+    ).length + (combinedStatus?.statuses ?? []).length;
   return {
     passed: pending.length === 0 && failed.length === 0 && total > 0,
     pending,
@@ -256,7 +258,7 @@ export function evaluate(api, repo, number, { ok } = {}) {
       name: "自動の検査が全部合格している",
       met: checks.passed,
       detail: [
-        checks.total === 0 ? "AI レビューのほかに検査がない" : "",
+        checks.total === 0 ? "AI レビューのほかに、回った検査がない" : "",
         checks.pending.length ? `待ち: ${checks.pending.join("、")}` : "",
         checks.failed.length ? `不合格: ${checks.failed.join("、")}` : "",
       ]

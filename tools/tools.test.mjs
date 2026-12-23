@@ -29,6 +29,7 @@ import {
   REVIEW_OK_LABEL,
   section,
   summarizeChecks,
+  AI_REVIEW_RUN,
 } from "./lib/pr.mjs";
 import { listThreads, resolveThread } from "./lib/threads.mjs";
 
@@ -353,6 +354,51 @@ describe("lib/pr", () => {
     assert.deepEqual(summarizeChecks([check, waiting], null).pending, [
       "review / review",
     ]);
+    const broken = {
+      name: "review / review",
+      status: "completed",
+      conclusion: "failure",
+    };
+    const failed = summarizeChecks([check, broken], null);
+    assert.deepEqual(failed.failed, ["review / review（failure）"]);
+    assert.equal(failed.passed, false);
+  });
+
+  it("AI レビューのほかの検査が全部飛ばされていたら、合格にしない", () => {
+    const run = (name, conclusion) => ({
+      name,
+      status: "completed",
+      conclusion,
+    });
+    const review = run("review / review", "success");
+    const skipped = run("check", "skipped");
+    assert.equal(summarizeChecks([review, skipped], null).passed, false);
+    const ran = run("test", "success");
+    assert.equal(summarizeChecks([review, skipped, ran], null).passed, true);
+  });
+
+  it("AI レビューに似た名前の検査は、数える", () => {
+    for (const name of ["review", "x / reviewer", "review / guideline-check"]) {
+      const run = { name, status: "completed", conclusion: "success" };
+      assert.equal(summarizeChecks([run], null).total, 1, name);
+    }
+  });
+
+  it("review.yml のジョブは、どれも AI レビューの check run と見分ける", () => {
+    const workflow = readFileSync(
+      new URL("../.github/workflows/review.yml", import.meta.url),
+      "utf8",
+    );
+    const jobs = workflow
+      .split(/^jobs:$/m)[1]
+      .match(/^ {2}[\w-]+(?=:\s*(?:#.*)?$)/gm);
+    assert.deepEqual(
+      jobs.map((job) => job.trim()),
+      ["guideline", "review"],
+    );
+    for (const job of jobs) {
+      assert.match(`review / ${job.trim()}`, AI_REVIEW_RUN);
+    }
   });
 
   it("commit status も、成功以外は不合格、成功だけなら合格", () => {
