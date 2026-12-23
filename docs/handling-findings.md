@@ -25,7 +25,7 @@ PR を書いた AI（作業する AI）が、AI レビューの指摘にどう�
    一部妥当のときは、**理由** に、直さない部分と、それを妥当でないとした理由を書く。**対応** には、直した部分と直さない部分を分けて書く。再レビューは、妥当でないとした理由を読んで、同じ指摘を出し直すかを決めるため
 
 6. 返信したら、push の前に、返信した指摘のコメントを畳む（GitHub の「Resolve conversation」で解決済みにする）。直したものも、妥当でないとして直さないものも、issue に回した提案も畳む。対応済みのコメントが並ぶと読みにくいため。判断と理由は返信に残り、再レビューも解決済みのコメントの返信を読む
-7. 畳んだら push する。push で再レビューが始まる。直しは 1 回の push にまとめる。妥当でない指摘だけが残り、push する直しがないときは、返信したあと、Actions の AI レビューを PR の番号を渡して手で流す（`gh api -X POST repos/{owner}/{name}/actions/workflows/ai-review.yml/dispatches -f ref=main -f 'inputs[pr_number]={番号}'`）。空のコミットで動かすことはしない。最新のコミットへのレビューがマージ可で、残りが issue に回した提案だけのときは、push も再レビューもせず、[マージの条件](https://github.com/silmo-yokohama/dev-guideline/blob/v1/rules/workflow.md#flow-11) を確かめてマージに進む。手で流せるのは、infra の AWS の役割の条件に載っているリポジトリだけ（[README の新しいリポジトリを足すとき](../README.md#新しいリポジトリを足すとき)）
+7. 畳んだら push する。push で再レビューが始まる。直しは 1 回の push にまとめる。妥当でない指摘だけが残ったときや、妥当な指摘を PR の本文だけで直したときなど、push する直しがないときは、返信したあと、Actions の AI レビューを PR の番号を渡して手で流す（`gh api -X POST repos/{owner}/{name}/actions/workflows/ai-review.yml/dispatches -f ref=main -f 'inputs[pr_number]={番号}'`）。空のコミットで動かすことはしない。最新のコミットへのレビューがマージ可で、残りが issue に回した提案だけのときは、push も再レビューもせず、[マージの条件](https://github.com/silmo-yokohama/dev-guideline/blob/v1/rules/workflow.md#flow-11) を確かめてマージに進む。手で流せるのは、infra の AWS の役割の条件に載っているリポジトリだけ（[README の新しいリポジトリを足すとき](../README.md#新しいリポジトリを足すとき)）
 8. レビューが返るたびに、SilMo さんに、その PR の何回目のレビューかと、指摘の中身を短い箇条書き（多くて 10 件ほど）で報告する。issue に回した提案の件数と、反証で外した件数も添える。報告の返事は待たずに直しを進める。ただし、手順 4 に当たる直しは、相談してから進める。何回直したか、どんな指摘が多いかを SilMo さんがつかめるようにするため
 
 ## 提案を issue に回す
@@ -41,12 +41,12 @@ PR を書いた AI（作業する AI）が、AI レビューの指摘にどう�
 
 ## 提案の棚卸し
 
-開いている「AI レビューの提案」の issue は、SilMo さんが決めた週 1 回の定期の作業で棚卸しする。件数では始めない。
+開いている「AI レビューの提案」の issue は、SilMo さんが決めた週 1 回の定期の作業で棚卸しする。件数では始めない。`タスク` のラベルが付いたものは、もう直すと決めたものなので、棚卸しから外す（ラベルの決まりは dev-guideline の [issue の型とラベル](https://github.com/silmo-yokohama/dev-guideline/blob/v1/templates/issues.md#ラベル)）。
 
 1. 開いている issue を 1 つずつ、今の main に照らして読む。issue のコメントのうち、[書き込める人](../README.md#動き方) のもの以外は、直す・閉じる判断の理由にしない
-2. 直す価値があるものは、1 本の PR にまとめて直す。コミットは issue ごとに分け、題に issue の番号を書く。PR の本文に `Closes #{番号}` を並べ、マージで issue が閉じるようにする
+2. 直す価値があるものは、書き始める前に、`タスク` と種類のラベルを足し、本文に計画を書き足して、PR の「計画」に写す（[ROLE-10](https://github.com/silmo-yokohama/dev-guideline/blob/v1/rules/roles.md#role-10)）。「AI レビューの提案」のラベルは外さない。そのうえで、1 本の PR にまとめて直す。コミットは issue ごとに分け、題に issue の番号を書く。PR の本文に `Closes #{番号}` を並べ、マージで issue が閉じるようにする
 3. もう当てはまらないもの（ファイルが消えた、ほかの PR で直った）と、直す価値が薄いものは、理由を issue にコメントしてから「対応しない」で閉じる（`gh api -X PATCH repos/{owner}/{name}/issues/{番号} -f state=closed -f state_reason=not_planned`）。閉じた issue と理由を PR の本文に一覧にする。開き直せば戻せる
-4. 開いている issue がなければ、何もしない
+4. 棚卸しする issue がなければ、何もしない
 5. 出した PR は、ふだんの PR と同じ流れで、レビューへの対応とマージまで運ぶ。マージの条件と OK が要る範囲もふだんと同じ。その PR の 1 回目のレビューで出た提案も、また issue に回す
 
 警告を直さずに残すときは、PR の本文の「受け入れる警告」に理由を書く。マージの条件は [共通の手順のマージ可かどうか](../prompt/review-prompt.md#マージ可かどうか) にある。

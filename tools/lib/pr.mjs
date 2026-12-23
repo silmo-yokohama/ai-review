@@ -154,7 +154,15 @@ export function latestAiReview(reviews) {
 }
 
 /**
+ * AI レビューの check run の名前。再利用ワークフローなので「呼び出し口のジョブ / review.yml のジョブ」になる。
+ * 後ろは .github/workflows/review.yml のジョブの ID と合わせる（テストで突き合わせる）。
+ * AI の評価だけを合格の条件にしないため、検査の数に入れない（dev-guideline の QA-01）
+ */
+export const AI_REVIEW_RUN = / \/ (guideline|review)$/;
+
+/**
  * コミットの自動の検査をまとめる。待っているもの、落ちたものの名前を返す。
+ * total は、AI レビューのほかに回った検査の数。飛ばされたものは数えない。0 なら合格にしない
  * @returns {{passed: boolean, pending: string[], failed: string[], total: number}}
  */
 export function summarizeChecks(checkRuns, combinedStatus) {
@@ -174,7 +182,10 @@ export function summarizeChecks(checkRuns, combinedStatus) {
       failed.push(`${status.context}（${status.state}）`);
     }
   }
-  const total = checkRuns.length + (combinedStatus?.statuses ?? []).length;
+  const total =
+    checkRuns.filter(
+      (run) => !AI_REVIEW_RUN.test(run.name) && run.conclusion !== "skipped",
+    ).length + (combinedStatus?.statuses ?? []).length;
   return {
     passed: pending.length === 0 && failed.length === 0 && total > 0,
     pending,
@@ -247,7 +258,7 @@ export function evaluate(api, repo, number, { ok } = {}) {
       name: "自動の検査が全部合格している",
       met: checks.passed,
       detail: [
-        checks.total === 0 ? "検査がまだない" : "",
+        checks.total === 0 ? "AI レビューのほかに、回った検査がない" : "",
         checks.pending.length ? `待ち: ${checks.pending.join("、")}` : "",
         checks.failed.length ? `不合格: ${checks.failed.join("、")}` : "",
       ]
@@ -278,7 +289,7 @@ export function evaluate(api, repo, number, { ok } = {}) {
             : "受け入れる警告があり、--ok がない",
     },
     {
-      name: "OK が要る変更は、SilMo さんがマージに OK を出している",
+      name: "OK が要る変更は、SilMo さんの OK が出ている（作る前の OK で兼ねるときは dev-guideline の ROLE-04）",
       met: !okRequired || hasOk,
       detail: `${okRequired ? "要る" : "要らない"}（${okBody.reason}${reviewOk}${workflowOk}）${okRequired ? (hasOk ? "。--ok あり" : "。--ok がない") : ""}`,
     },
