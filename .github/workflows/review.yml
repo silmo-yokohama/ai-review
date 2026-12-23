@@ -4,8 +4,8 @@
 # きっかけ（PR のイベントと手で流す再レビュー）は呼び出し元で決め、ここではレビューするかどうかを決めて回す。
 # - label を渡したリポジトリは、そのラベルが付いた下書きでない PR だけをレビューする。空なら下書きでない PR すべて
 # - Dependabot が自分で push したとき（作り直し、まとめた PR への版の追加）は動かない。マージの前にラベルを付け直す
-# - 指摘に理由を返しただけで push する直しがないときは、呼び出し元の Actions から PR の番号を渡して手で流す（main からだけ）。
-#   手で流したときは、同じコミットへのレビューがあっても、返した理由を読んでレビューし直す
+# - 指摘に理由を返しただけのときや、PR の本文だけを直したときなど、push する直しがないときは、呼び出し元の Actions から PR の番号を渡して手で流す（main からだけ）。
+#   手で流したときは、同じコミットへのレビューがあっても、返した理由と今の本文を読んでレビューし直す
 # 認証は SilMo さんのサブスクの OAuth トークン。トークンは AWS のパラメータストアに 1 つだけ置き、
 # 動くたびに OIDC で AWS にログインして読む（AWS の役割と、トークンの置き方と入れ替え方は silmo-yokohama/infra）。
 name: AI review
@@ -51,7 +51,7 @@ jobs:
       # コミットの SHA で固定し、版を注記する。dev-guideline の版を上げるときは、この SHA と注記を直す PR を出す（README.md の版の決まり）
       - name: 開発の共通の決まりを読む
         id: read
-        uses: silmo-yokohama/dev-guideline/review-input@edff5754d88aebc0e07d9617ab0345f22fe59c58 # v1.0.10
+        uses: silmo-yokohama/dev-guideline/review-input@93390e4e6e1d10dfec06c9c91cbf3face594d2e1 # v1.0.11
 
   review:
     needs: guideline

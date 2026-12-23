@@ -338,6 +338,23 @@ describe("lib/pr", () => {
     assert.equal(result.passed, false);
   });
 
+  it("AI レビューの成功だけでは合格にしない。ほかの検査が 1 つあれば合格", () => {
+    const review = ["review / guideline", "review / review"].map((name) => ({
+      name,
+      status: "completed",
+      conclusion: "success",
+    }));
+    const only = summarizeChecks(review, { statuses: [] });
+    assert.equal(only.total, 0);
+    assert.equal(only.passed, false);
+    const check = { name: "check", status: "completed", conclusion: "success" };
+    assert.equal(summarizeChecks([...review, check], null).passed, true);
+    const waiting = { name: "review / review", status: "in_progress" };
+    assert.deepEqual(summarizeChecks([check, waiting], null).pending, [
+      "review / review",
+    ]);
+  });
+
   it("commit status も、成功以外は不合格、成功だけなら合格", () => {
     const errored = summarizeChecks([], {
       statuses: [{ context: "e", state: "error" }],

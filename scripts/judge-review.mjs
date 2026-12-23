@@ -30,7 +30,7 @@ const GENERAL_ROLE = "汎用";
 export const RULES_CHANGE_ITEM =
   "APV-06 AI の裁量を広げる変更（担当と OK の一覧を変える）";
 
-// 標準のルールの上書きに書く ID の形（dev-guideline の README の ID の決まり）
+// 標準のルールの上書きに書く ID の形（dev-guideline の docs/maintaining.md の ID の決まり）
 const RULE_ID = /^[A-Z]+-\d{2}$/;
 
 // 変わったファイルを読みきれなかったときに足す項目
