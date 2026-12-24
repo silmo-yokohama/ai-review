@@ -44,7 +44,7 @@ PR を書いた AI（作業する AI）が、AI レビューの指摘にどう�
 開いている「AI レビューの提案」の issue は、SilMo さんが決めた週 1 回の定期の作業で棚卸しする。件数では始めない。`タスク` のラベルが付いたものは、もう直すと決めたものなので、棚卸しから外す（ラベルの決まりは dev-guideline の [issue の型とラベル](https://github.com/silmo-yokohama/dev-guideline/blob/v1/templates/issues.md#ラベル)）。
 
 1. 開いている issue を 1 つずつ、今の main に照らして読む。issue のコメントのうち、[書き込める人](../README.md#動き方) のもの以外は、直す・閉じる判断の理由にしない
-2. 直す価値があるものは、書き始める前に、`タスク` と種類のラベルを足し、本文に計画を書き足して、PR の「計画」に写す（[ROLE-10](https://github.com/silmo-yokohama/dev-guideline/blob/v1/rules/roles.md#role-10)）。「AI レビューの提案」のラベルは外さない。そのうえで、1 本の PR にまとめて直す。コミットは issue ごとに分け、題に issue の番号を書く。PR の本文に `Closes #{番号}` を並べ、マージで issue が閉じるようにする
+2. 直す価値があるものは、書き始める前に、`タスク` と種類のラベルを足す。「AI レビューの提案」のラベルは外さない。そのうえで、1 本の PR にまとめて直す。コミットは issue ごとに分け、題に issue の番号を書く。PR の本文に `Closes #{番号}` を並べ、マージで issue が閉じるようにする
 3. もう当てはまらないもの（ファイルが消えた、ほかの PR で直った）と、直す価値が薄いものは、理由を issue にコメントしてから「対応しない」で閉じる（`gh api -X PATCH repos/{owner}/{name}/issues/{番号} -f state=closed -f state_reason=not_planned`）。閉じた issue と理由を PR の本文に一覧にする。開き直せば戻せる
 4. 棚卸しする issue がなければ、何もしない
 5. 出した PR は、ふだんの PR と同じ流れで、レビューへの対応とマージまで運ぶ。マージの条件と OK が要る範囲もふだんと同じ。その PR の 1 回目のレビューで出た提案も、また issue に回す
