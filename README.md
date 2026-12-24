@@ -157,7 +157,7 @@ AWS のログインの入口と役割（`github-actions-claude-code`）、トー
 ## 権限
 
 - Action は、Claude の GitHub アプリではなく、このジョブだけの GitHub のトークンで動く。ジョブの権限は、コードを読む、PR に書き込む、検査の結果を読む、AWS にログインする、の 4 つだけで、push はできない
-- issue を読む権限（`issues: read`）は付けていない。公開のリポジトリの issue は権限がなくても読めるので、計画の issue を確かめる材料にできる。非公開のリポジトリでは読めず、計画がないときと同じに進む
+- issue を読む権限（`issues: read`）は付けていない。公開のリポジトリの issue は、権限がなくても読める。非公開では読めない。読めなかったときの扱いは [review-prompt.md の「2. 読む」](prompt/review-prompt.md#2-読む) にある
 - 判定のスクリプトは、このジョブの GitHub のトークンで、対象の PR と、変わったファイル、コミット、base の一覧を読むだけで、書き込まない
 - ワークフローのうち、タグを書き換えるのは main への push で動く [.github/workflows/release.yml](.github/workflows/release.yml) だけにする（ほかは `contents: read`）。権限は `contents: write` と、PR を読むための `pull-requests: read`。`contents: write` はブランチへの push もできるが、スクリプトはコードを取り出さず、タグの ref を作る・動かすことだけを書き込みに使う。タグの守り（ルールセット）は設定していないので、push できる人と、`contents: write` を持つワークフローをブランチに足した push からは、タグを動かせる。`.github/` の変更はセキュリティの担当が見る
 - 使ってよい道具は、ファイルを読む道具、結果の `review.json` を書く `Write`、担当を回す `Agent` と `Task`、`gh api`、読むための `git` に、呼び出し口の `extra-allowed-tools` で足した検査のコマンドだけ
