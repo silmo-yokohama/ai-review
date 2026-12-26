@@ -86,12 +86,12 @@ release へ直接入れたコミット、ぶつかりを直した取り込み、
 
 ```yaml
 approval:
-  - item: 2. データベースの形 # 共通の OK が要る変更の番号と名前。判定の結果にそのまま出る
+  - item: APV-02 データベースの形 # 共通の OK が要る変更の ID と名前。判定の結果にそのまま出る
     paths: [supabase/migrations/] # 変わったファイル（名前を変えたときは前の名前も）がどれかに当たれば要る
-  - item: 4. 部品と参照先（依存の定義と lock）
+  - item: APV-04 部品と参照先（依存の定義と lock）
     paths: [package.json, package-lock.json]
     except-dependabot: true # Dependabot の PR では paths を当てない
-  - item: 1. 仕様と画面（画面を描く部品の大きい版上げ）
+  - item: APV-01 仕様と画面（画面を描く部品の大きい版上げ）
     major-bump: [next, "@tailwindcss/*"] # package.json の差分で、名前が当たる部品の大きい版が変わる、足す、消すと要る
 reviewers:
   security: [src/, .github/] # どれかに当たるファイルが変わったら回す

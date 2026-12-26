@@ -54,6 +54,13 @@ export function plainLine(line) {
     .trim();
 }
 
+/** OK の欄の書き出しから、飾りと、ひな形の「要る／要らない:」を外す */
+function okHead(text) {
+  return plainLine(text ?? "")
+    .replace(/^要る／要らない\s*[:：]\s*/, "")
+    .trim();
+}
+
 /**
  * 文の頭の語だけで、OK が要るかを読む。「要る」「要ります」なら true、「要らない」「要りません」なら false、
  * どちらでもなければ null。後ろに続く理由の文（「OK が要る変更には当たらない」など）は読まない。
@@ -62,9 +69,7 @@ export function plainLine(line) {
  * @returns {boolean | null}
  */
 export function readOkWord(text) {
-  const head = plainLine(text)
-    .replace(/^要る／要らない\s*[:：]\s*/, "")
-    .trim();
+  const head = okHead(text);
   if (/^(要らない|要りません)/.test(head)) {
     return false;
   }
@@ -265,8 +270,7 @@ export function okRequiredOf({ body, review, workflows }) {
  * @param {string | null} text 「要る」で始まる文
  */
 function onlyScreen(text) {
-  const flat = plainLine(text ?? "")
-    .replace(/^要る／要らない\s*[:：]\s*/, "")
+  const flat = okHead(text)
     .replace(/\(/g, "（")
     .replace(/\)/g, "）")
     .replace(/\s+/g, " ");
