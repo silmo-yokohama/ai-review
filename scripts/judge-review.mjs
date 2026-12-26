@@ -749,12 +749,13 @@ function readRules(api, base, ref, label) {
 }
 
 /**
- * 対象の PR を GitHub から読んで判定し、まとめ役に渡す文章を返す。
+ * 対象の PR を GitHub から読んで判定する。
  * @param {string} repository
  * @param {string} prNumber
  * @param {{api?: (path: string, options?: {raw?: boolean, maxBytes?: number}) => string | null}} [deps] テストで gh の呼び出しを差し替える口（maxBytes を超えたら TooLargeError を投げる）
+ * @returns {{result: object, sources: string[], skipped: string[]}} 判定の結果、当てた一覧がどこのものか、使えなかった一覧
  */
-export function run(repository, prNumber, { api = ghApi } = {}) {
+export function judgePr(repository, prNumber, { api = ghApi } = {}) {
   if (!/^[\w.-]+\/[\w.-]+$/.test(repository) || !/^\d+$/.test(prNumber)) {
     throw new JudgeError("リポジトリか PR の番号の形が正しくない");
   }
@@ -825,11 +826,13 @@ export function run(repository, prNumber, { api = ghApi } = {}) {
           files.length,
           filesError?.message,
         );
-  return formatResult(
-    result,
-    used.map(({ label }) => label),
-    skipped,
-  );
+  return { result, sources: used.map(({ label }) => label), skipped };
+}
+
+/** 判定して、まとめ役に渡す文章を返す。引数は judgePr と同じ */
+export function run(repository, prNumber, deps) {
+  const { result, sources, skipped } = judgePr(repository, prNumber, deps);
+  return formatResult(result, sources, skipped);
 }
 
 /**

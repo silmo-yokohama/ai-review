@@ -744,6 +744,22 @@ describe("proposal-to-issue", () => {
 });
 
 describe("pr-status", () => {
+  it("AI レビューを省いたときは、そう出す", () => {
+    const { api } = fakeGitHub(
+      prWorld({
+        reviews: [
+          {
+            ...aiReview(HEAD, ""),
+            body: "## AI レビューを省いた\n\n- SilMo さんの OK: 要らない\n",
+          },
+        ],
+      }),
+    );
+    const d = deps(api);
+    assert.equal(prStatus(["--pr", "5"], d), 0);
+    assert.match(d.output(), /最新の AI レビュー: 省いた（1111111 で/);
+  });
+
   it("レビュー、畳んでいない指摘、条件を出す", () => {
     const { api } = fakeGitHub(prWorld());
     const d = deps(api);
@@ -787,6 +803,143 @@ describe("merge-pr", () => {
     assert.equal(mergePr(["--pr", "5"], d), EXIT_NOT_READY);
     assert.match(d.output(), /✗ 最新のコミットに対する AI レビュー.*old0000/);
     assert.ok(!merged(calls));
+  });
+
+  // release から既定のブランチへの PR で、AI レビューを省いた知らせ（scripts/release-check.mjs が残す）
+  const skipNotice = (commitId, ok = "要らない", extra = {}) => ({
+    ...aiReview(commitId, "", ok, extra),
+    body: `## AI レビューを省いた\n\n理由\n\n- SilMo さんの OK: ${ok}\n`,
+  });
+  const releaseWorld = (options, ref = "release/v2") => {
+    const world = prWorld(options);
+    const repo = { full_name: REPO, default_branch: "main" };
+    const pr = world["GET repos/o/r/pulls/5"];
+    pr.base = { ref: "main", repo };
+    pr.head = { ...pr.head, ref, repo };
+    return world;
+  };
+
+  it("release から main の PR は、最新のコミットに省いた知らせがあればマージする", () => {
+    const { api } = fakeGitHub(releaseWorld({ reviews: [skipNotice(HEAD)] }));
+    const d = deps(api);
+    assert.equal(mergePr(["--pr", "5"], d), 0);
+    assert.match(d.output(), /中身がレビュー済みの PR だけなので省いた/);
+  });
+
+  // release への PR
+  const intoRelease = (ok, reviewOk = ok, options = {}) => {
+    const world = prWorld({
+      body: okBody(ok),
+      reviews: [aiReview(HEAD, "マージ可", reviewOk)],
+      ...options,
+    });
+    world["GET repos/o/r/pulls/5"].base = { ref: "release/v2" };
+    return world;
+  };
+
+  it("release への PR は、画面の OK だけが要るなら、--screen-later で先に入れられる", () => {
+    const { api, calls } = fakeGitHub(intoRelease("要る（APV-01）"));
+    assert.equal(mergePr(["--pr", "5"], deps(api)), EXIT_NOT_READY);
+    assert.equal(mergePr(["--pr", "5", "--screen-later"], deps(api)), 0);
+    const put = calls.find((call) => call.method === "PUT");
+    assert.equal(put.body.merge_method, "squash");
+    assert.match(put.body.commit_message, /画面（APV-01）は、main へ入れる PR でもらう/);
+  });
+
+  it("--screen-later は、画面の項目の名前と理由が付いていても読める", () => {
+    for (const world of [
+      intoRelease("要る: APV-01（画面が変わる。色、文）に当たる。", "要る（APV-01）"),
+      intoRelease(
+        "要る（APV-01 仕様と画面（画面を描く部品の大きい版上げ））",
+        "要る（APV-01、APV-01 仕様と画面（文））",
+      ),
+      intoRelease("要る: APV-01（画面が変わる）。"),
+    ]) {
+      const { api } = fakeGitHub(world);
+      assert.equal(mergePr(["--pr", "5", "--screen-later"], deps(api)), 0);
+    }
+  });
+
+  it("--screen-later でも、画面のほかの OK が要るか、release への PR でなければマージしない", () => {
+    const toMain = intoRelease("要る（APV-01）");
+    toMain["GET repos/o/r/pulls/5"].base = { ref: "main" };
+    for (const world of [
+      toMain,
+      intoRelease("要る（APV-01、APV-05）"),
+      // 知らない番号も、画面のほかとして数える
+      intoRelease("要る（APV-01、APV-15）"),
+      // AI レビューが、要る理由の ID を書いていない
+      intoRelease("要る（APV-01）", "要る"),
+      intoRelease("要る（APV-01）", "要る（APV-02）"),
+      intoRelease("要る（理由）"),
+      // 本文だけが、画面のほかの OK も要るとしているか、要る理由の ID を書いていない
+      intoRelease("要る（APV-01、APV-04）", "要る（APV-01）"),
+      intoRelease("要る（理由）", "要る（APV-01）"),
+      intoRelease("要る: APV-01（画面と、APV-04 の部品）", "要る（APV-01）"),
+      // ID のない項目がある。各リポジトリが一覧に足したものなど
+      intoRelease("要る（APV-01）", "要る（APV-01、ai-review を変える PR）"),
+      intoRelease("要る（APV-01）", "要る（APV-01（画面）、独自の項目（理由））"),
+      intoRelease("要る: APV-01（画面）と独自の項目に当たる。", "要る（APV-01）"),
+      intoRelease("要る: APV-01（画面）\n\n- 独自の項目", "要る（APV-01）"),
+      intoRelease("要る（APV-01）", "はっきりしない（APV-01）"),
+      intoRelease("要る（APV-01）", undefined, {
+        files: [{ filename: ".github/workflows/x.yml" }],
+      }),
+      // 受け入れる警告は、今もらう
+      intoRelease("要る（APV-01）", undefined, {
+        body: okBody("要る（APV-01）").replace("なし", "残す警告"),
+      }),
+    ]) {
+      const { api, calls } = fakeGitHub(world);
+      assert.equal(
+        mergePr(["--pr", "5", "--screen-later"], deps(api)),
+        EXIT_NOT_READY,
+      );
+      assert.ok(!merged(calls));
+    }
+  });
+
+  it("--merge-commit は、release への PR だけをマージのコミットで入れる", () => {
+    const { api, calls } = fakeGitHub(intoRelease("要らない"));
+    assert.equal(mergePr(["--pr", "5", "--merge-commit"], deps(api)), 0);
+    const put = calls.find((call) => call.method === "PUT");
+    assert.equal(put.body.merge_method, "merge");
+    const main = fakeGitHub(prWorld());
+    assert.throws(
+      () => mergePr(["--pr", "5", "--merge-commit"], deps(main.api)),
+      /release のブランチへの PR にだけ使える/,
+    );
+    assert.ok(!merged(main.calls));
+  });
+
+  it("省いた知らせがあっても、条件が崩れていればマージしない", () => {
+    for (const world of [
+      // release からの PR ではない
+      releaseWorld({ reviews: [skipNotice(HEAD)] }, "feat/x"),
+      prWorld({ reviews: [skipNotice(HEAD)] }),
+      // 前のコミットへの知らせ
+      releaseWorld({ reviews: [skipNotice("old0000")] }),
+      // あとから手で流したレビューが「マージ不可」
+      releaseWorld({
+        reviews: [skipNotice(HEAD), aiReview(HEAD, "マージ不可")],
+      }),
+      // 書いたのが AI レビューのワークフローではない
+      releaseWorld({
+        reviews: [
+          skipNotice(HEAD, "要らない", {
+            user: { login: "someone", type: "User" },
+          }),
+        ],
+      }),
+      // 知らせが「要る」なのに --ok がない
+      releaseWorld({ reviews: [skipNotice(HEAD, "要る（APV-01）")] }),
+      // 自動の検査は省かない
+      releaseWorld({ reviews: [skipNotice(HEAD)], checkRuns: [] }),
+    ]) {
+      const { api, calls } = fakeGitHub(world);
+      assert.equal(mergePr(["--pr", "5"], deps(api)), EXIT_NOT_READY);
+      assert.ok(!merged(calls));
+    }
   });
 
   it("マージ不可、検査の待ちや不合格、ぶつかり、閉じた PR、下書きではマージしない", () => {

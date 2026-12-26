@@ -6,6 +6,7 @@
 # - Dependabot が自分で push したとき（作り直し、まとめた PR への版の追加）は動かない。マージの前にラベルを付け直す
 # - 指摘に理由を返しただけのときや、PR の本文だけを直したときなど、push する直しがないときは、呼び出し元の Actions から PR の番号を渡して手で流す（main からだけ）。
 #   手で流したときは、同じコミットへのレビューがあっても、返した理由と今の本文を読んでレビューし直す
+# - release のブランチから既定のブランチへの PR は、中身が全部レビュー済みならレビューを省き、その知らせを PR に残す。手で流したときは省かない
 # 認証は SilMo さんのサブスクの OAuth トークン。トークンは AWS のパラメータストアに 1 つだけ置き、
 # 動くたびに OIDC で AWS にログインして読む（AWS の役割と、トークンの置き方と入れ替え方は silmo-yokohama/infra）。
 name: AI review
@@ -52,7 +53,7 @@ jobs:
       # コミットの SHA で固定し、版を注記する。dev-guideline の版を上げるときは、この SHA と注記を直す PR を出す（README.md の版の決まり）
       - name: 開発の共通の決まりを読む
         id: read
-        uses: silmo-yokohama/dev-guideline/review-input@3df74cd2a1538c87daaf5d11dc387ef9432dd658 # v1.0.13
+        uses: silmo-yokohama/dev-guideline/review-input@fe68b2b024b5f9085c618614c40b36f0969a17fa # v1.0.14
 
   review:
     needs: guideline
@@ -101,14 +102,33 @@ jobs:
       - uses: actions/checkout@v5
         with:
           ref: ${{ github.event.pull_request.base.sha || github.sha }}
-          fetch-depth: 1
+          # release からの PR だけは、次のステップが履歴を調べるので、全部（0）取り出す
+          fetch-depth: ${{ !startsWith(github.event.pull_request.head.ref, 'release/') && 1 || 0 }}
           persist-credentials: false
+
+      # 別のジョブに分けず、このジョブの中で決める。ジョブごと飛ばすと check run が skipped になり、
+      # このジョブを必須の検査にしているリポジトリで、省いてよいと確かめないまま通ってしまうため。
+      # このステップが失敗しても止めず、省かない側（ふつうのレビュー）に進む
+      - name: release からの PR で、レビューを省けるかを確かめる
+        id: release
+        if: >-
+          github.event_name == 'pull_request'
+          && startsWith(github.event.pull_request.head.ref, 'release/')
+          && github.event.pull_request.base.ref == github.event.repository.default_branch
+        continue-on-error: true
+        uses: silmo-yokohama/ai-review/release-check@v1
+        with:
+          repository: ${{ github.repository }}
+          pr-number: ${{ github.event.pull_request.number }}
+          head-sha: ${{ github.event.pull_request.head.sha }}
+          token: ${{ github.token }}
 
       # 共通の手順と判定のスクリプトは、このリポジトリの同じ版から読む。PR のブランチからは読まないので、PR が自分のレビューの手順を緩められない。
       # 担当と OK の一覧は、PR の base のコミットのものを読む（README.md の担当と OK の一覧）。
       # 版を上げるときは、このタグも合わせて上げる（README.md の版の決まり）
       - name: レビューの手順を読む
         id: prompt
+        if: steps.release.outputs.skip != 'true'
         uses: silmo-yokohama/ai-review/prompt@v1
         with:
           repository: ${{ github.repository }}
@@ -119,12 +139,14 @@ jobs:
 
       # GitHub 以外の作者の Action は、付け替えられるタグではなくコミットで固定する
       - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        if: steps.release.outputs.skip != 'true'
         with:
           # この役割にできるのは、トークンのパラメータ 1 つを読むことだけ
           role-to-assume: arn:aws:iam::075811547254:role/github-actions-claude-code
           aws-region: ap-northeast-1
 
       - name: トークンを読む
+        if: steps.release.outputs.skip != 'true'
         run: |
           token=$(aws ssm get-parameter --name /github-actions/claude-code-oauth-token --with-decryption --query Parameter.Value --output text)
           echo "::add-mask::$token"
@@ -139,6 +161,7 @@ jobs:
 
       - name: 使ってよい道具を決める
         id: tools
+        if: steps.release.outputs.skip != 'true'
         run: |
           tools="Read,Glob,Grep,Write,Agent,Task,Bash(gh api:*),Bash(git fetch:*),Bash(git checkout:*),Bash(git rev-parse:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*)"
           if [ -n "${EXTRA}" ]; then tools="${tools},${EXTRA}"; fi
@@ -147,6 +170,7 @@ jobs:
           EXTRA: ${{ inputs.extra-allowed-tools }}
 
       - uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
+        if: steps.release.outputs.skip != 'true'
         with:
           claude_code_oauth_token: ${{ env.CLAUDE_CODE_OAUTH_TOKEN }}
           # Claude の GitHub アプリではなく、このジョブの権限に絞ったトークンで動かす

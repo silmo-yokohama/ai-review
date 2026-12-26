@@ -5,6 +5,10 @@
 import { fetchAll, ToolError } from "./github.mjs";
 
 const REVIEW_HEADING = "## レビュー結果";
+// release から既定のブランチへの PR で AI レビューを省いたときに、release-check（scripts/release-check.mjs）が残すレビューの見出し
+export const SKIP_HEADING = "## AI レビューを省いた";
+// AI レビューの結果のうち、マージしてよいもの
+export const MERGEABLE_VERDICT = "マージ可";
 // AI レビューを書くのは、AI レビューのワークフローが GITHUB_TOKEN で動かす GitHub Actions の利用者
 export const REVIEW_AUTHOR = "github-actions[bot]";
 // AI レビューの結果の形（prompt/review-prompt.md）の「概要」にある、OK が要るかの行の頭
@@ -50,6 +54,13 @@ export function plainLine(line) {
     .trim();
 }
 
+/** OK の欄の書き出しから、飾りと、ひな形の「要る／要らない:」を外す */
+function okHead(text) {
+  return plainLine(text ?? "")
+    .replace(/^要る／要らない\s*[:：]\s*/, "")
+    .trim();
+}
+
 /**
  * 文の頭の語だけで、OK が要るかを読む。「要る」「要ります」なら true、「要らない」「要りません」なら false、
  * どちらでもなければ null。後ろに続く理由の文（「OK が要る変更には当たらない」など）は読まない。
@@ -58,9 +69,7 @@ export function plainLine(line) {
  * @returns {boolean | null}
  */
 export function readOkWord(text) {
-  const head = plainLine(text)
-    .replace(/^要る／要らない\s*[:：]\s*/, "")
-    .trim();
+  const head = okHead(text);
   if (/^(要らない|要りません)/.test(head)) {
     return false;
   }
@@ -104,32 +113,74 @@ export function acceptedWarnings(body) {
   return text !== null && text !== "" && text !== "なし" ? text : null;
 }
 
-/**
- * PR のレビューから、いちばん新しい AI レビューを読む。AI レビューは、AI レビューのワークフロー（REVIEW_AUTHOR）が出し、
- * 本文が「## レビュー結果」で始まるもの。ほかの人が同じ見出しで出したもの、下書きと取り下げられたものは数えない。
- * okRequired は、結果の形の「SilMo さんの OK:」の行の頭の語で読み、行がない、読めないときは null。
- * @returns {null | {commitId: string, verdict: string, okRequired: boolean | null, counts: Record<string, number>, url: string}}
- */
-export function latestAiReview(reviews) {
-  const ai = reviews.filter(
+// 大きい変更をためるブランチの名前（dev-guideline の FLOW-14）
+const RELEASE_BRANCH = /^release\/[\w.-]+$/;
+// OK の欄に出る ID の形と、そのうちの画面の ID（dev-guideline の rules/approval.md）。
+// どの番号が「OK が要る変更」かは写さない。番号が増えたときに、読み落として後でもらう側に倒れないようにするため
+const APV_ID = /APV-\d{2}/g;
+const SCREEN_ID = "APV-01";
+// 「要る」の理由が画面だけの形。担当と OK の一覧の項目の名前（「APV-01 仕様と画面」）と、文の終わりの「に当たる。」はあってもよい
+const SCREEN_ITEM = `${SCREEN_ID}(?: 仕様と画面)?`;
+const ONLY_SCREEN = new RegExp(
+  `^${SCREEN_ITEM}(?:、${SCREEN_ITEM})*(?:に当たる)?。?$`,
+);
+
+/** release のブランチへの PR か */
+export function intoRelease(pr) {
+  return RELEASE_BRANCH.test(pr?.base?.ref ?? "");
+}
+
+/** 同じリポジトリの release のブランチから、既定のブランチへの PR か。AI レビューを省けるのは、この形の PR だけ */
+export function isReleasePr(pr) {
+  const repo = pr?.base?.repo;
+  return (
+    typeof repo?.full_name === "string" &&
+    pr.head?.repo?.full_name === repo.full_name &&
+    pr.base.ref === repo.default_branch &&
+    RELEASE_BRANCH.test(pr.head.ref ?? "")
+  );
+}
+
+/** AI レビューのワークフロー（REVIEW_AUTHOR）が、その見出しで出したレビューだけを残す。下書きと取り下げられたものは数えない */
+function byWorkflow(reviews, headings) {
+  return reviews.filter(
     (review) =>
       review.user?.login === REVIEW_AUTHOR &&
       review.user?.type === "Bot" &&
       review.state !== "PENDING" &&
       review.state !== "DISMISSED" &&
-      String(review.body ?? "").startsWith(REVIEW_HEADING),
+      headings.some((heading) =>
+        String(review.body ?? "").startsWith(heading),
+      ),
   );
-  const last = ai.at(-1);
+}
+
+/** AI レビューが一度でも出ているか。省いた知らせは数えない */
+export function hasAiReview(reviews) {
+  return byWorkflow(reviews, [REVIEW_HEADING]).length > 0;
+}
+
+/**
+ * PR のレビューから、いちばん新しい AI レビューを読む。AI レビューは、AI レビューのワークフロー（REVIEW_AUTHOR）が出し、
+ * 本文が「## レビュー結果」で始まるもの。ほかの人が同じ見出しで出したもの、下書きと取り下げられたものは数えない。
+ * 省いた知らせ（SKIP_HEADING）も同じように読み、skipped を true にする。verdict は空にし、「マージ可」と取り違えないようにする。
+ * okRequired は、結果の形の「SilMo さんの OK:」の行の頭の語で読み、行がない、読めないときは null。
+ * @returns {null | {commitId: string, skipped: boolean, verdict: string, okRequired: boolean | null, okText: string, counts: Record<string, number>, url: string}}
+ */
+export function latestAiReview(reviews) {
+  const last = byWorkflow(reviews, [REVIEW_HEADING, SKIP_HEADING]).at(-1);
   if (!last) {
     return null;
   }
   const body = String(last.body);
-  const verdict =
-    body
-      .slice(REVIEW_HEADING.length)
-      .split("\n")
-      .map((line) => line.trim())
-      .find((line) => line !== "") ?? "";
+  const skipped = body.startsWith(SKIP_HEADING);
+  const verdict = skipped
+    ? ""
+    : (body
+        .slice(REVIEW_HEADING.length)
+        .split("\n")
+        .map((line) => line.trim())
+        .find((line) => line !== "") ?? "");
   const okLine = body
     .split("\n")
     .map(plainLine)
@@ -142,8 +193,10 @@ export function latestAiReview(reviews) {
     Number(new RegExp(`${label}: (\\d+) 件`).exec(body)?.[1] ?? 0);
   return {
     commitId: last.commit_id,
+    skipped,
     verdict,
     okRequired,
+    okText: okLine?.slice(REVIEW_OK_LABEL.length).trim() ?? "",
     counts: {
       critical: count("クリティカル"),
       warning: count("警告"),
@@ -195,13 +248,54 @@ export function summarizeChecks(checkRuns, combinedStatus) {
 }
 
 /**
+ * SilMo さんの OK が要るか。本文の欄、AI レビュー、ワークフローに触れたかの、どれかで要れば要る。
+ * マージの道具（evaluate）と、省いた知らせ（scripts/release-check.mjs）の両方が、ここで決める。
+ * AI レビューがない（null）ときは、レビューの条件で止まるので、ここでは見ない
+ * @param {{body: string | null, review: null | {okRequired: boolean | null}, workflows: string[] | null}} pr
+ *   workflows は changedWorkflows の結果。読みきれなければ null で、要るとする
+ */
+export function okRequiredOf({ body, review, workflows }) {
+  return (
+    okFromBody(body).required ||
+    (review !== null && review.okRequired !== false) ||
+    workflows === null ||
+    workflows.length > 0
+  );
+}
+
+/**
+ * 「要る」の理由が、画面（APV-01）だけかを読む。「要る（APV-01）」か「要る: APV-01（理由）」の形で、項目を「、」で並べたものだけを読む。
+ * ID のない項目（各リポジトリが一覧に足したものなど）や、この形で読めない文が 1 つでもあれば false。知らないものを画面と取り違えて、OK を後に回さないため。
+ * 項目の後ろの（）の中は理由として飛ばす。ただし、ほかの APV の ID があれば false。
+ * @param {string | null} text 「要る」で始まる文
+ */
+function onlyScreen(text) {
+  const flat = okHead(text)
+    .replace(/\(/g, "（")
+    .replace(/\)/g, "）")
+    .replace(/\s+/g, " ");
+  if ((flat.match(APV_ID) ?? []).some((id) => id !== SCREEN_ID)) {
+    return false;
+  }
+  const reason = /^要る(?:（(.*)）|[:：] ?(.*))$/.exec(flat);
+  let items = reason?.[1] ?? reason?.[2] ?? "";
+  // 内側の（）から順に外す
+  for (let before = ""; before !== items; ) {
+    before = items;
+    items = items.replace(/（[^（）]*）/g, "");
+  }
+  return ONLY_SCREEN.test(items.trim());
+}
+
+/**
  * PR を GitHub から読み、マージの条件を 1 つずつ確かめる。
  * @param {Function} api
  * @param {string} repo
  * @param {number} number
- * @param {{ok?: string}} [options] ok は SilMo さんの OK（言葉か、それがある場所）
+ * @param {{ok?: string, screenLater?: boolean}} [options] ok は SilMo さんの OK（言葉か、それがある場所）。
+ *   screenLater は、release への PR の画面の OK（APV-01）を、main へ入れる PR でもらうとき（dev-guideline の FLOW-11）
  */
-export function evaluate(api, repo, number, { ok } = {}) {
+export function evaluate(api, repo, number, { ok, screenLater = false } = {}) {
   const pr = api("GET", `repos/${repo}/pulls/${number}`);
   if (!pr) {
     throw new ToolError(`PR #${number} が見つからない`);
@@ -223,6 +317,8 @@ export function evaluate(api, repo, number, { ok } = {}) {
         : review.okRequired === null
           ? "。AI レビューの OK の行を読めないので要るとした"
           : "";
+  // 省いた知らせは、release から既定のブランチへの PR でだけ、AI レビューの代わりにする
+  const skipAllowed = review?.skipped === true && isReleasePr(pr);
   // AI レビューの書き手は名前でしか見分けられず、PR がワークフローを足したり変えたりすれば同じ名前で出せる。
   // そういう PR は、AI レビューが何と言っても要るとする
   // PR のコミットは 1 回だけ読み、ワークフローの守りとマージのコミットの本文の両方に使う
@@ -237,15 +333,29 @@ export function evaluate(api, repo, number, { ok } = {}) {
       : workflows.length > 0
         ? `。ワークフローに触れる（${workflows.slice(0, 3).join("、")}${workflows.length > 3 ? ` ほか ${workflows.length - 3} 件` : ""}）ので要るとした`
         : "";
-  const okRequired =
-    okBody.required ||
-    (review !== null && review.okRequired !== false) ||
-    workflows === null ||
-    workflows.length > 0;
+  const okRequired = okRequiredOf({ body: pr.body, review, workflows });
   const accepted = acceptedWarnings(pr.body);
   // --ok が要るのは、OK が要る PR と、受け入れる警告がある PR。マージの道具もこの値を使う
   const okNeeded = okRequired || accepted !== null;
   const hasOk = typeof ok === "string" && ok.trim() !== "";
+  // 後でもらえるのは、画面の OK だけが要る PR。本文と AI レビューの両方が、画面の項目だけを挙げているときに限る。
+  // ほかの項目が書いてあるか、どちらかの要る理由を読めないときは、今もらう
+  const later =
+    screenLater &&
+    intoRelease(pr) &&
+    okBody.explicit &&
+    review !== null &&
+    review.okRequired !== null &&
+    workflows?.length === 0 &&
+    onlyScreen(section(pr.body, OK_HEADING)) &&
+    onlyScreen(review.okText);
+  const okText = hasOk
+    ? "。--ok あり"
+    : later
+      ? "。画面の OK は、main へ入れる PR でもらう"
+      : screenLater
+        ? "。--ok がない。後でもらえるのは、release への PR で、画面（APV-01）の OK だけが要るとき。本文の欄は「要る: APV-01（理由）」の形で書く"
+        : "。--ok がない";
 
   const conditions = [
     {
@@ -266,17 +376,21 @@ export function evaluate(api, repo, number, { ok } = {}) {
         .join("。"),
     },
     {
-      name: "最新のコミットに対する AI レビューがあり、結果が「マージ可」",
+      name: "最新のコミットに対する AI レビューがあり、結果が「マージ可」（release から main の PR は、省いた知らせでもよい）",
       met:
         review !== null &&
         review.commitId === head &&
-        review.verdict === "マージ可",
+        (review.verdict === MERGEABLE_VERDICT || skipAllowed),
       detail:
         review === null
           ? "AI レビューがない"
           : review.commitId !== head
             ? `最新の AI レビューは ${review.commitId.slice(0, 7)} へのもので、先頭は ${head.slice(0, 7)}`
-            : `結果は「${review.verdict}」`,
+            : review.skipped
+              ? skipAllowed
+                ? `中身がレビュー済みの PR だけなので省いた（${review.url}）`
+                : "省いた知らせがあるが、release から既定のブランチへの PR ではない"
+              : `結果は「${review.verdict}」`,
     },
     {
       name: "「受け入れる警告」は SilMo さんが受け入れてよいと言っている",
@@ -290,8 +404,8 @@ export function evaluate(api, repo, number, { ok } = {}) {
     },
     {
       name: "OK が要る変更は、SilMo さんの OK が出ている（作る前の OK で兼ねるときは dev-guideline の ROLE-04）",
-      met: !okRequired || hasOk,
-      detail: `${okRequired ? "要る" : "要らない"}（${okBody.reason}${reviewOk}${workflowOk}）${okRequired ? (hasOk ? "。--ok あり" : "。--ok がない") : ""}`,
+      met: !okRequired || hasOk || later,
+      detail: `${okRequired ? "要る" : "要らない"}（${okBody.reason}${reviewOk}${workflowOk}）${okRequired ? okText : ""}`,
     },
     {
       name: "GitHub の上で、ぶつかりなくマージできる",
@@ -312,7 +426,12 @@ export function evaluate(api, repo, number, { ok } = {}) {
     okRequired,
     accepted,
     okNeeded,
-    ok: okNeeded && hasOk ? ok.trim() : null,
+    ok:
+      okNeeded && hasOk
+        ? ok.trim()
+        : okRequired && later
+          ? "画面（APV-01）は、main へ入れる PR でもらう"
+          : null,
     commits,
     conditions,
   };

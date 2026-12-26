@@ -19,6 +19,7 @@
 | [0008](ai-review/0008-read-dev-guideline.md)          | 開発の共通の決まりを dev-guideline から固定した版で読む | 決定           | [README の動き方](../../README.md#動き方)                                                |
 | [0009](ai-review/0009-make-public.md)                 | ai-review を公開する                                 | 決定             | [README の外から読む方へ](../../README.md#外から読む方へ)                                |
 | [0010](ai-review/0010-move-project-templates.md)     | 新しいプロジェクトのひな形を dev-guideline に移す    | 決定             | [README の新しいリポジトリを足すとき](../../README.md#新しいリポジトリを足すとき)        |
+| [0011](ai-review/0011-skip-reviewed-release.md)      | release から main の PR は、中身が全部レビュー済みなら省く | 決定         | [README の省く条件](../../README.md#release-から-main-の-pr-で省く条件)                 |
 
 ### 開発の決まり
 

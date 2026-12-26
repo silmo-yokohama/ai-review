@@ -21,6 +21,7 @@ infra（silmo-yokohama/infra）は性質が違うので、どちらも使わず�
 | 共通の手順                       | [prompt/review-prompt.md](prompt/review-prompt.md)             | 指摘のレベル、マージ可かどうか、担当と観点、手順、出力の形                                                                                 |
 | 手順を渡す action                | [prompt/action.yml](prompt/action.yml)                         | 共通の手順に、対象のリポジトリ、PR の番号、機械の判定、開発の共通の決まり（INDEX と `rules/approval.md`）を添え、全文をファイルに置く                                                           |
 | 判定のスクリプト                 | [scripts/judge-review.mjs](scripts/judge-review.mjs)           | 担当と OK の一覧から、OK が要るかと回す担当を決める（[担当と OK の一覧](#担当と-ok-の一覧)）                                               |
+| 省けるかを確かめる action       | [release-check/action.yml](release-check/action.yml)           | release から main への PR で、中身が全部レビュー済みなら AI レビューを省くと決める（[省く条件](#release-から-main-の-pr-で省く条件)）。中身は [scripts/release-check.mjs](scripts/release-check.mjs) |
 | 動かす設定（再利用ワークフロー） | [.github/workflows/review.yml](.github/workflows/review.yml)   | レビューするかどうか、権限、AWS へのログイン、使ってよい道具                                                                               |
 | 版を配るワークフロー             | [.github/workflows/release.yml](.github/workflows/release.yml) | main へのマージで、版のタグを付け、`v1` を進める                                                                                           |
 | 指摘を受けた AI の応え方         | [docs/handling-findings.md](docs/handling-findings.md)         | 妥当かどうかの確かめ方、返信の形、手で流す再レビュー、提案の issue と棚卸し                                                                |
@@ -40,12 +41,35 @@ infra（silmo-yokohama/infra）は性質が違うので、どちらも使わず�
 - 同じ PR で新しく始まると、前のレビューは止まり、新しいほうだけが動く。同じコミットをもう一度レビューすることはしない
 - 指摘に理由を返しただけのときや、PR の本文だけを直したときなど、push する直しがないときは、呼び出し口の Actions を、PR の番号を渡して main から手で流す（[指摘を受けたとき](docs/handling-findings.md)）。このときだけは、同じコミットでも、返した理由と今の本文を読んでレビューし直す
 - Dependabot が自分で push したとき（ほかの PR とぶつかって作り直したとき、まとめた PR に新しい版を足したとき）は動かない。マージの条件は最新のコミットへのレビューなので、マージの前にラベルを外して付け直す
+- release のブランチから main への PR で、中身が全部レビュー済みのときは、レビューを省き、そのことと理由を PR に残す（[省く条件](#release-から-main-の-pr-で省く条件)）
 - 対象のリポジトリの担当と OK の一覧（`.github/ai-review-rules.yml`）を、PR の base のコミットから読み、このリポジトリの呼ばれた版のスクリプトで、OK が要る項目と回す担当を決めて、まとめ役に渡す。まとめ役は、そこから外せず、足すことだけができる。判定できなかったときは、今までどおり AI が判断し、そのことをレビュー本文に書く（[担当と OK の一覧](#担当と-ok-の一覧)）
 - 共通の手順は、このリポジトリの呼ばれた版から読む。開発の共通の決まり（dev-guideline の README、INDEX、`rules/` の全文）は、再利用ワークフローの `guideline` ジョブが、コミットで固定した版の dev-guideline から読む。どちらも PR のブランチからは読まないので、PR が自分のレビューの手順や OK の判断を緩められない。`guideline` ジョブは、中身を確かめられない別のリポジトリの action を動かすので、読む権限だけで動かし、AWS へのログインと PR への書き込みの権限を持つ `review` ジョブから切り離している。dev-guideline を取り込めないとき（dev-guideline の review-input は、文書が 1 つでも欠ければ失敗する）と、手順を渡す action（[prompt/action.yml](prompt/action.yml)）が README、INDEX、`rules/approval.md` の見出しを見つけられない、文書の中身が空、文書の顔ぶれが INDEX の一覧と合わないときは、ジョブが止まってレビューが出ない。決まりを読めないまま OK が要らないと見なさないため。dev-guideline を取り込めたかは、Actions の `guideline` ジョブ（review-input が文書を読めたか）と、`review` ジョブの「レビューの手順を読む」ステップ（見出し、中身、文書の顔ぶれ、大きさの確かめ）の両方が成功したかで分かる。手順を渡す action は、全文を `runner.temp` の下のファイルに置いてまとめ役が読めるようにし（[scripts/guideline.mjs](scripts/guideline.mjs)）、手順には INDEX と `rules/approval.md` だけを入れる。環境変数は 1 つ 128KiB（131,072 バイト）までで、全文は今も `guideline` ジョブから action へ環境変数で渡り、手順は claude-code-action へ環境変数で渡る。そのため、全文が 110,000 バイトを超えたとき、手順が 110,000 バイトを超えたときは、上限の手前で分かる理由で止める。`.github/ai-review.md` と、各リポジトリが文書に書いた OK の範囲の当てはめは、まとめ役が PR のブランチのものを読み、共通の範囲と一覧に足すものとしてだけ使う
 - まとめ役は、担当の指摘を反証役（サブエージェント）に渡し、正しいか、レベルは妥当か、提案なら言う価値があるか、直したときの恩恵と範囲を確かめさせてから、最後の判断をする。外した指摘とレベルを変えた指摘は、理由付きでレビュー本文に残す
 - 提案は 1 回目のレビューでだけ出し、作業する AI はその PR では直さずに issue に回す。issue は週 1 回の定期の作業で棚卸しし、直すものは 1 本の PR にまとめる（[指摘を受けたとき](docs/handling-findings.md)）
 - AI レビューは、[作業する AI の道具](#作業する-ai-の道具) の「AI レビューの見分け方」のとおりに見分ける（作者と見出しで決め、取り下げたものは数えない）
 - 指摘への返事として読むのは、書き込める人のコメントとレビューだけ。PR の本文の `Closes #番号` の issue（同じリポジトリのもの）は、書き込める人が立てたものだけを、確かめる観点の材料に読む。書き込める人の見分け方は [review-prompt.md の「守ること」](prompt/review-prompt.md#守ること) にある。今は SilMo さんと、SilMo さんのアカウントで書く作業する AI。ほかの人のコメントは、指摘を外す、レベルを下げる、出し直さない理由にしない
+
+## release から main の PR で省く条件
+
+大きい変更は、`release/v2` のような release のブランチに、レビュー済みの PR をためてから main へ入れる（dev-guideline の [FLOW-14](https://github.com/silmo-yokohama/dev-guideline/blob/v1/rules/workflow.md#flow-14)）。ためるときに見た中身を main へ入れるときにもう一度見ないよう、次の全部に当たるときだけ AI レビューを省く。決めるのは [scripts/release-check.mjs](scripts/release-check.mjs) で、AI は判断しない。
+
+- **PR の形:** 同じリポジトリの `release/名前`（名前に `/` を含まない）から、既定のブランチへの PR
+- **中身:** main にまだないコミットが、どれも次のどちらか
+  - その release に squash で入った PR のコミットで、PR の最後のコミットへの AI レビューが「マージ可」。次の PR は当てない
+    - main を取り込んだ PR。squash で入れると、ぶつかりを直した分がふつうの変更と見分けられなくなるため
+    - 入れ先（base）が変わったことのある PR。同じコミットでも差分が変わり、レビューが全部を見ていないことがあるため
+  - main をぶつかりなく取り込んだマージのコミット。git が自動でするマージ（`git merge-tree`）と、中身が同じかどうかで見る
+- **release のブランチを、force push したことも、消したこともない:** あとで捨てたコミットの中身が、レビューで見られないまま、中の PR の squash に混ざることがあるため。同じ名前のブランチを消して作り直したときも省かない
+- **この PR に、AI レビューがまだ出ていない:** 一度でもレビューしたら、最後まで AI レビューで見る。「マージ不可」を、あとから省いて消せないようにするため
+
+release へ直接入れたコミット、ぶつかりを直した取り込み、手で変えたものを混ぜた取り込み、main のほかのブランチの取り込みが 1 つでもあれば、省かずにふつうにレビューする。コミットが 100 個を超えるとき、GitHub の API を呼ぶ回数が 500 回を超えるとき、GitHub や git から読めなかったとき、知らせを PR に残せなかったときも省かない。省かなかった理由は、Actions の実行のまとめに出る。
+
+省いたときは、`github-actions[bot]` が「## AI レビューを省いた」で始まるレビューを PR に残す。書くのは、対象のコミット、中の PR の番号、main を取り込んだ回数、SilMo さんの OK が要るか。
+
+- **OK が要るか:** 次のどれかに当たれば「要る」とする。省いた PR では AI が見ないので、スクリプトが書く。担当と OK の一覧の機械の判定で当たるか、判定できない。中の PR の本文か AI レビューが「要る」か、読めない。中の PR がワークフローに触れる（[AI レビューの見分け方](#作業する-ai-の道具)）
+- **自動の検査は省かない:** 省くのは AI レビューだけ。CI は今までどおり動き、マージの道具も合格を確かめる
+- **check run は飛ばさない:** 省けるかは `review` ジョブの中で決める。ジョブごと飛ばすと check run が skipped になり、このジョブを必須の検査にしているリポジトリで、確かめないまま通ってしまうため
+- **省かずにレビューしたいとき:** 手で流せるリポジトリなら、手で流す。手で流したときは省かない
 
 ## 担当と OK の一覧
 
@@ -62,12 +86,12 @@ infra（silmo-yokohama/infra）は性質が違うので、どちらも使わず�
 
 ```yaml
 approval:
-  - item: 2. データベースの形 # 共通の OK が要る変更の番号と名前。判定の結果にそのまま出る
+  - item: APV-02 データベースの形 # 共通の OK が要る変更の ID と名前。判定の結果にそのまま出る
     paths: [supabase/migrations/] # 変わったファイル（名前を変えたときは前の名前も）がどれかに当たれば要る
-  - item: 4. 部品と参照先（依存の定義と lock）
+  - item: APV-04 部品と参照先（依存の定義と lock）
     paths: [package.json, package-lock.json]
     except-dependabot: true # Dependabot の PR では paths を当てない
-  - item: 1. 仕様と画面（画面を描く部品の大きい版上げ）
+  - item: APV-01 仕様と画面（画面を描く部品の大きい版上げ）
     major-bump: [next, "@tailwindcss/*"] # package.json の差分で、名前が当たる部品の大きい版が変わる、足す、消すと要る
 reviewers:
   security: [src/, .github/] # どれかに当たるファイルが変わったら回す
@@ -112,10 +136,11 @@ node "$d/tools/pr-status.mjs" --pr 12
 | `pr-status.mjs`         | 最新の AI レビュー、自動の検査、畳んでいない指摘、SilMo さんの OK、マージの条件を出す（`--json` も）。何も書き込まない                                                                                           | [マージの条件](https://github.com/silmo-yokohama/dev-guideline/blob/v1/rules/workflow.md#flow-11)                                                |
 | `merge-pr.mjs`          | マージの条件を確かめ、全部そろえば、確かめた先頭のコミットを指定して squash でマージする。main のコミットは、題を「PR のタイトル (#番号)」、本文を PR のコミットの題の箇条書きにする。`--dry-run` は確かめるだけ | [マージの条件](https://github.com/silmo-yokohama/dev-guideline/blob/v1/rules/workflow.md#flow-11)、[PR の流れ](https://github.com/silmo-yokohama/dev-guideline/blob/v1/rules/workflow.md#flow-08) の 5 |
 
-- **マージの条件は変えない:** `merge-pr.mjs` が確かめるのは、共通のマージの条件のうち機械で確かめられるもの（検査が全部合格、最新のコミットへの AI レビューがマージ可、ぶつかりがない）と、OK の条件。仕様書、設計書、決定記録の条件は機械では確かめられないので、マージの前に作業する AI が見る。道具はそのことを出力に書く
+- **マージの条件は変えない:** `merge-pr.mjs` が確かめるのは、共通のマージの条件のうち機械で確かめられるもの（検査が全部合格、最新のコミットへの AI レビューがマージ可、ぶつかりがない）と、OK の条件。release から main への PR では、最新のコミットへの省いた知らせを、マージ可の AI レビューの代わりにする（[省く条件](#release-から-main-の-pr-で省く条件)）。仕様書、設計書、決定記録の条件は機械では確かめられないので、マージの前に作業する AI が見る。道具はそのことを出力に書く
 - **OK がないとマージしない:** 本文の「SilMo さんの OK」か最新の AI レビューが「要る」とする PR（欄がない、はっきりしないとき、AI レビューの OK の行を読めないときも要るとする）と、「受け入れる警告」がある PR は、`--ok` に SilMo さんの OK（言葉か、それがある場所）を渡さないとマージしない。渡した OK はマージのコミットに残す。道具は OK の言葉が本物かを確かめられないので、`--ok` に書けるのは SilMo さん本人から受けた OK だけ
-- **OK の読み方:** 本文の「SilMo さんの OK」は、欄の最初の中身のある行の書き出しの語（「要る」「要らない」）だけで読み、その後ろは理由として読まない。AI レビューは、結果の形の「概要」の `SilMo さんの OK:` の行の頭の語で読む（[AI レビューの手順](prompt/review-prompt.md) の結果の形）
-- **AI レビューの見分け方:** AI レビューとして数えるのは、書いた人が `github-actions[bot]`（GitHub Actions が `GITHUB_TOKEN` で書いたもの）で、本文が「## レビュー結果」で始まり、取り下げられていないもの。ほかの人やほかのアプリが同じ見出しで出したレビューは数えない。ただし、これは書いた人の名前を見るだけで、AI レビューのワークフローが出した証明にはならない。同じリポジトリのほかのワークフローや、PR が足したり変えたりしたワークフローも、同じ名前で出せる。そのため、PR が `.github/workflows/` か `.github/actions/` の下に触れる（最後の差分のほか、PR のどれかのコミットで足す、変える、消す、名前を変えるのも含む。base を取り込んだマージのコミットで入ったものも含む）とき、または変わったファイルやコミットを読みきれないときは、AI レビューが何と言っても OK が要るとする。見るのは、今の PR のコミットの一覧にあるコミットだけ。force push で履歴から外したコミットで足したワークフローや、別のブランチの push で動くワークフローは見分けられないので、この守りの外になる。この守りは、書き込みの権限で PR のファイルを動かすワークフローが、この 2 つの場所のほかにないリポジトリでだけ効く（ai-review はそう）。たとえば `pull-requests: write` を持つ CI が PR の `npm test` を流すリポジトリでは、PR が `package.json` を変えるだけで同じ名前のレビューを出せるので、名前での見分けは守りにならない。道具を使うリポジトリは、自分の CI がこの前提を崩していないかを確かめる
+- **release への PR だけの引数:** 画面の OK（APV-01）だけが要る PR は、`--screen-later` を付けると、OK を main へ入れる PR でもらうことにして、先に release へ入れられる。プレビューは release に入ってから出るため。本文の欄と AI レビューの OK の行の両方が、APV-01 だけを挙げているときに限る。本文の欄は「要る: APV-01（理由）」の形で書く。ほかの項目がある（ID のないものも含む）、ID が書いていない、この形で読めない、ワークフローに触れる、のどれかなら断る。画面の変わらない仕様だけの変更かは道具では見分けられないので、画面が変わる PR にだけ使う。`--merge-commit` は、main の取り込みでぶつかりを直した PR を、squash ではなくマージのコミットで入れる（dev-guideline の [FLOW-11](https://github.com/silmo-yokohama/dev-guideline/blob/v1/rules/workflow.md#flow-11)、[FLOW-14](https://github.com/silmo-yokohama/dev-guideline/blob/v1/rules/workflow.md#flow-14)）
+- **OK の読み方:** 本文の「SilMo さんの OK」は、欄の最初の中身のある行の書き出しの語（「要る」「要らない」）だけで、要るかを読む。後ろの理由は、`--screen-later` のときに、画面だけかを見るほかは読まない。AI レビューは、結果の形の「概要」の `SilMo さんの OK:` の行の頭の語で読む（[AI レビューの手順](prompt/review-prompt.md) の結果の形）
+- **AI レビューの見分け方:** AI レビューとして数えるのは、書いた人が `github-actions[bot]`（GitHub Actions が `GITHUB_TOKEN` で書いたもの）で、本文が「## レビュー結果」で始まり、取り下げられていないもの。ほかの人やほかのアプリが同じ見出しで出したレビューは数えない。「## AI レビューを省いた」で始まる知らせも、同じ見分け方で読む。ただし、これは書いた人の名前を見るだけで、AI レビューのワークフローが出した証明にはならない。同じリポジトリのほかのワークフローや、PR が足したり変えたりしたワークフローも、同じ名前で出せる。そのため、PR が `.github/workflows/` か `.github/actions/` の下に触れる（最後の差分のほか、PR のどれかのコミットで足す、変える、消す、名前を変えるのも含む。base を取り込んだマージのコミットで入ったものも含む）とき、または変わったファイルやコミットを読みきれないときは、AI レビューが何と言っても OK が要るとする。見るのは、今の PR のコミットの一覧にあるコミットだけ。force push で履歴から外したコミットで足したワークフローや、別のブランチの push で動くワークフローは見分けられないので、この守りの外になる。この守りは、書き込みの権限で PR のファイルを動かすワークフローが、この 2 つの場所のほかにないリポジトリでだけ効く（ai-review はそう）。たとえば `pull-requests: write` を持つ CI が PR の `npm test` を流すリポジトリでは、PR が `package.json` を変えるだけで同じ名前のレビューを出せるので、名前での見分けは守りにならない。道具を使うリポジトリは、自分の CI がこの前提を崩していないかを確かめる
 - **終わりのコード:** うまくいけば 0、エラーは 1、`merge-pr.mjs` が条件不足でマージしなかったときは 2、`proposal-to-issue.mjs` が同じファイルの issue を見つけて止まったときは 3
 - **署名:** コメントや issue の後ろに足す文（署名など）は、`--footer-file` にファイルで渡す
 - **スレッドと下書き:** スレッドを畳むのと下書きを外すのは REST に道がないので、GraphQL を使う。クラウドの Claude Code の環境は GraphQL を通さないかわりに `pulls/{番号}/ccr/` の道を用意しているので、そちらを先に試し、GitHub が 404 を返したら GraphQL に切り替える
@@ -131,7 +156,7 @@ node "$d/tools/pr-status.mjs" --pr 12
 - **PC から `v1` を動かすとき:** 同じコミットに版のタグがなければ、次の版のタグ（`v1.0.N`、N は一番大きい番号に 1 を足したもの）も一緒に付ける。戻したことを見つけるのに版のタグを使うため。`v1` も版のタグも、注釈なしのタグにする（`git tag v1.0.N <コミット>`。`-a` は付けない）。注釈付きのタグがあると、ワークフローはエラーで止まる
 - **前の版へ戻すとき:** SilMo さんが手元の PC から `v1` を戻したい版のタグのコミットへ動かす。ワークフローは、`v1` が一番大きい版のタグより前にあるのを見て、そのあとのマージでは `v1` を動かさずにエラーで止まる。まずい変更を取り消す PR をマージしたら、SilMo さんが PC から `v1` をそのマージコミットへ進め、版のタグも付ける。次のマージから、また自動で進む
 - **ワークフローのファイルを変えるマージ:** このジョブのトークンでは、GitHub が `.github/workflows/` を変えるコミットへのタグの移動を拒むことがある。そのときはジョブがエラーで止まり、`v1` も版のタグも動かない。SilMo さんが PC から `v1` をそのマージコミットへ進め、版のタグも付ける
-- 再利用ワークフローは、手順を渡す action も同じタグ（`silmo-yokohama/ai-review/prompt@v1`）で呼ぶ。タグを進めると、ワークフローと手順が同じコミットにそろう
+- 再利用ワークフローは、手順を渡す action と省けるかを確かめる action も同じタグ（`silmo-yokohama/ai-review/prompt@v1` と `release-check@v1`）で呼ぶ。タグを進めると、ワークフローと手順が同じコミットにそろう
 - 呼び出し口の書き換えが要る変更（入力の名前を変える、権限を足すなど）は、`v2` のタグを作る。直すものは下の「`v2` に移るとき」にある
 - このリポジトリを変える PR は、[OK が要る範囲](https://github.com/silmo-yokohama/dev-guideline/blob/v1/rules/approval.md#ok-required) のとおり、すべてマージの前に SilMo さんの OK を待つ
 - 開発の共通の決まりは dev-guideline の版で配る。レビューは [review.yml](.github/workflows/review.yml) で固定した SHA の版を、作業する AI と人は dev-guideline の `v1` のタグを読む。dev-guideline を変えるときは次の順に進める
@@ -140,7 +165,7 @@ node "$d/tools/pr-status.mjs" --pr 12
   3. その PR をマージすると、このリポジトリの `v1` が進み、全リポジトリのレビューが新しい版で動く。2 の PR は、版のずれを短くするため、ほかの PR より先に進める
   4. 新しい版を取り込めたかは、3 のマージで `v1` が進んだあと、最初に動いた AI レビューで確かめる。`guideline` ジョブと「レビューの手順を読む」ステップが通り、まとめ役が新しい版の決まり（変わったルールの題など）で判断していれば取り込めている。失敗したときは、上の「前の版へ戻すとき」のとおり SilMo さんが PC から `v1` を前の版のタグのコミットへ戻し、そのあとで SHA を戻す PR か直す PR を出す。取り込めない版のままでは、その PR にもレビューが出ないため
 - **`v2` に移るとき:** `v1` のタグを進め続けるか止めるか、移り終わるまでに OK が要る範囲や安全の決まりをきびしくするときにどう届けるかは、`v2` を作る PR で SilMo さんが決める。決まるまでは `v2` を作らない。そのうえで、次の 2 つを直す。作業する AI とまとめ役が、違う版の決まりで判断しないようにするため
-  1. このリポジトリでは、`v2` のタグを作る PR で、このリポジトリの中で ai-review の版を指す `v1`（`@v1`、`blob/v1/`、`?ref=v1`、版の名前として書いた `v1`。再利用ワークフローの中の `prompt@v1`、`templates/` のリンクや説明を含む）をすべて `v2` に直す。silmo-yokohama/dev-guideline を指す `v1`（`rules/` と `templates/project/` の移った先の案内など）は dev-guideline の版なので直さない。外の部品の版の注記（`# v1.0.298` など）、この「`v2` に移るとき」の文、`docs/decisions/`（当時の記録）は直さない。`git grep -n v1 -- . ':!docs/decisions'` の結果を一つずつ見て、直すものを選ぶ。このリポジトリ自身の呼び出し口（`.github/workflows/ai-review.yml`）は、出ている版でレビューするため、`v2` のタグができたあとの PR で移す
+  1. このリポジトリでは、`v2` のタグを作る PR で、このリポジトリの中で ai-review の版を指す `v1`（`@v1`、`blob/v1/`、`?ref=v1`、版の名前として書いた `v1`。再利用ワークフローの中の `prompt@v1` と `release-check@v1`、`templates/` のリンクや説明を含む）をすべて `v2` に直す。silmo-yokohama/dev-guideline を指す `v1`（`rules/` と `templates/project/` の移った先の案内など）は dev-guideline の版なので直さない。外の部品の版の注記（`# v1.0.298` など）、この「`v2` に移るとき」の文、`docs/decisions/`（当時の記録）は直さない。`git grep -n v1 -- . ':!docs/decisions'` の結果を一つずつ見て、直すものを選ぶ。このリポジトリ自身の呼び出し口（`.github/workflows/ai-review.yml`）は、出ている版でレビューするため、`v2` のタグができたあとの PR で移す
   2. 各リポジトリでは、呼び出し口と同じ PR で、共通の決まりへのリンクと読み方を直す（形は [各リポジトリとの関係](https://github.com/silmo-yokohama/dev-guideline/blob/v1/README.md#各リポジトリとの関係) と [読み方](https://github.com/silmo-yokohama/dev-guideline/blob/v1/README.md#読み方) のとおり）
 
 ## トークンと AWS の役割
@@ -159,6 +184,7 @@ AWS のログインの入口と役割（`github-actions-claude-code`）、トー
 - Action は、Claude の GitHub アプリではなく、このジョブだけの GitHub のトークンで動く。ジョブの権限は、コードを読む、PR に書き込む、検査の結果を読む、AWS にログインする、の 4 つだけで、push はできない
 - issue を読む権限（`issues: read`）は付けていない。公開のリポジトリの issue は、権限がなくても読める。非公開では読めない。読めなかったときの扱いは [review-prompt.md の「2. 読む」](prompt/review-prompt.md#2-読む) にある
 - 判定のスクリプトは、このジョブの GitHub のトークンで、対象の PR と、変わったファイル、コミット、base の一覧を読むだけで、書き込まない
+- 省けるかを確かめるスクリプトは、同じトークンで、release から main への PR と、中の PR、コミット、レビューを読む。書き込むのは、省いた知らせのレビュー 1 つだけ
 - ワークフローのうち、タグを書き換えるのは main への push で動く [.github/workflows/release.yml](.github/workflows/release.yml) だけにする（ほかは `contents: read`）。権限は `contents: write` と、PR を読むための `pull-requests: read`。`contents: write` はブランチへの push もできるが、スクリプトはコードを取り出さず、タグの ref を作る・動かすことだけを書き込みに使う。タグの守り（ルールセット）は設定していないので、push できる人と、`contents: write` を持つワークフローをブランチに足した push からは、タグを動かせる。`.github/` の変更はセキュリティの担当が見る
 - 使ってよい道具は、ファイルを読む道具、結果の `review.json` を書く `Write`、担当を回す `Agent` と `Task`、`gh api`、読むための `git` に、呼び出し口の `extra-allowed-tools` で足した検査のコマンドだけ
 - 検査のコマンドは PR のコードを動かすので、PR のコードからは、このジョブの GitHub のトークン（PR に書き込める）、Claude のトークン、AWS の一時的な鍵（1 時間で切れ、トークンのパラメータを読むことしかできない）が見える。PR を出すのは SilMo さんと作業する AI と Dependabot だけなので、これを受け入れている。フォークから出た PR は AWS へのログインで止まり、検査のコマンドまで進まない
