@@ -4,14 +4,22 @@
 // --ok に SilMo さんの OK（言葉か、それがある場所）を渡さないとマージしない。渡した OK はマージのコミットに残す。
 // 確かめた先頭のコミットを GitHub に渡すので、確かめたあとに push があればマージは断られる。
 // main のコミットは、共通の PR の流れのとおり、題を「PR のタイトル (#番号)」、本文を PR のコミットの題の箇条書きにする。
-// 使い方: node tools/merge-pr.mjs --pr 番号 [--ok "SilMo さんの OK"] [--dry-run] [--repo owner/name]
+// release への PR だけの引数が 2 つある（dev-guideline の FLOW-11、FLOW-14）。
+// - --screen-later: 画面の OK（APV-01）だけが要る PR を、OK を main へ入れる PR でもらうことにして、先に release へ入れる
+// - --merge-commit: main の取り込みでぶつかりを直した PR を、squash ではなくマージのコミットで入れる
+// 使い方: node tools/merge-pr.mjs --pr 番号 [--ok "SilMo さんの OK"] [--screen-later] [--merge-commit] [--dry-run] [--repo owner/name]
 
 import { parse, runIfMain } from "./lib/cli.mjs";
 import { prNumber, resolveRepo, ToolError } from "./lib/github.mjs";
-import { evaluate, formatConditions, MANUAL_CONDITIONS } from "./lib/pr.mjs";
+import {
+  evaluate,
+  formatConditions,
+  intoRelease,
+  MANUAL_CONDITIONS,
+} from "./lib/pr.mjs";
 
 const USAGE =
-  'node tools/merge-pr.mjs --pr 番号 [--ok "SilMo さんの OK"] [--dry-run] [--repo owner/name]';
+  'node tools/merge-pr.mjs --pr 番号 [--ok "SilMo さんの OK"] [--screen-later] [--merge-commit] [--dry-run] [--repo owner/name]';
 // 条件がそろわずマージしなかったとき
 export const EXIT_NOT_READY = 2;
 
@@ -22,13 +30,24 @@ export function main(argv, deps) {
       repo: { type: "string" },
       pr: { type: "string" },
       ok: { type: "string" },
+      "screen-later": { type: "boolean", default: false },
+      "merge-commit": { type: "boolean", default: false },
       "dry-run": { type: "boolean", default: false },
     },
     USAGE,
   );
   const repo = resolveRepo(args.repo, deps.readOrigin);
   const number = prNumber(args.pr);
-  const result = evaluate(deps.api, repo, number, { ok: args.ok });
+  const result = evaluate(deps.api, repo, number, {
+    ok: args.ok,
+    screenLater: args["screen-later"],
+  });
+  if (args["merge-commit"] && !intoRelease(result.pr)) {
+    throw new ToolError(
+      "--merge-commit は、release のブランチへの PR にだけ使える（main へは squash で入れる）",
+    );
+  }
+  const method = args["merge-commit"] ? "merge" : "squash";
   deps.write(`${formatConditions(result.conditions)}\n`);
   if (result.conditions.some((condition) => !condition.met)) {
     deps.write("条件がそろっていないので、マージしない\n");
@@ -41,7 +60,7 @@ export function main(argv, deps) {
   let merged;
   try {
     merged = deps.api("PUT", `repos/${repo}/pulls/${number}/merge`, {
-      merge_method: "squash",
+      merge_method: method,
       sha: result.head,
       commit_title: `${result.pr.title} (#${number})`,
       commit_message: commitMessage(result.commits, result.ok),
@@ -57,7 +76,7 @@ export function main(argv, deps) {
     );
   }
   deps.write(
-    `#${number} を squash でマージした: ${merged.sha}\n（人が見る条件として、${MANUAL_CONDITIONS.join("、")}ことを確かめてから流す決まり）\n`,
+    `#${number} を${method === "merge" ? "マージのコミット" : " squash "}でマージした: ${merged.sha}\n（人が見る条件として、${MANUAL_CONDITIONS.join("、")}ことを確かめてから流す決まり）\n`,
   );
   return 0;
 }

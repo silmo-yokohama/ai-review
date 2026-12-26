@@ -1,0 +1,37 @@
+# 仕様: README.md#release-から-main-の-pr-で省く条件
+# release のブランチから既定のブランチへの PR で、AI レビューを省くかを決め、省くなら PR に知らせを残す。
+# 中身は、このリポジトリの同じ版の scripts/release-check.mjs。呼ぶ前に、対象のリポジトリの履歴を全部取り出しておく。
+# 再利用ワークフロー（.github/workflows/review.yml）から、同じ版のタグで呼ぶ。
+name: AI review release check
+description: release から既定のブランチへの PR で、中身が全部レビュー済みなら AI レビューを省くと決める
+
+inputs:
+  repository:
+    description: 対象のリポジトリ（owner/name）
+    required: true
+  pr-number:
+    description: 対象の PR の番号
+    required: true
+  head-sha:
+    description: 対象の PR の head のコミット
+    required: true
+  token:
+    description: PR とコミットを読み、省いた知らせを PR に書く GitHub のトークン
+    required: true
+
+outputs:
+  skip:
+    description: 省くなら true。それ以外（空を含む）は省かない
+    value: ${{ steps.check.outputs.skip }}
+
+runs:
+  using: composite
+  steps:
+    - id: check
+      shell: bash
+      run: node "${GITHUB_ACTION_PATH}/../scripts/release-check.mjs" "${REPOSITORY}" "${PR_NUMBER}" "${HEAD_SHA}" "${GITHUB_WORKSPACE}"
+      env:
+        REPOSITORY: ${{ inputs.repository }}
+        PR_NUMBER: ${{ inputs.pr-number }}
+        HEAD_SHA: ${{ inputs.head-sha }}
+        GH_TOKEN: ${{ inputs.token }}

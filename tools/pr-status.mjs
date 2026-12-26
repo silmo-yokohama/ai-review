@@ -49,9 +49,11 @@ export function main(argv, deps) {
     [
       `#${number} ${result.pr.title}`,
       `先頭のコミット: ${result.head.slice(0, 7)}`,
-      review
-        ? `最新の AI レビュー: ${review.verdict}（${review.commitId.slice(0, 7)} へ。クリティカル ${review.counts.critical}、警告 ${review.counts.warning}、提案 ${review.counts.suggestion}）`
-        : "最新の AI レビュー: まだない",
+      review?.skipped
+        ? `最新の AI レビュー: 省いた（${review.commitId.slice(0, 7)} で。理由は ${review.url}）`
+        : review
+          ? `最新の AI レビュー: ${review.verdict}（${review.commitId.slice(0, 7)} へ。クリティカル ${review.counts.critical}、警告 ${review.counts.warning}、提案 ${review.counts.suggestion}）`
+          : "最新の AI レビュー: まだない",
       `畳んでいない指摘: ${open.length} 件${open.length ? `（${open.map((thread) => `${thread.path} ${thread.commentIds[0]}`).join("、")}）` : ""}`,
       `SilMo さんの OK: ${result.okRequired ? "要る" : "要らない"}`,
       "",
