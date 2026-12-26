@@ -846,6 +846,20 @@ describe("merge-pr", () => {
     assert.match(put.body.commit_message, /画面（APV-01）は、main へ入れる PR でもらう/);
   });
 
+  it("--screen-later は、画面の項目の名前と理由が付いていても読める", () => {
+    for (const world of [
+      intoRelease("要る: APV-01（画面が変わる。色、文）に当たる。", "要る（APV-01）"),
+      intoRelease(
+        "要る（APV-01 仕様と画面（画面を描く部品の大きい版上げ））",
+        "要る（APV-01、APV-01 仕様と画面（文））",
+      ),
+      intoRelease("要る: APV-01（画面が変わる）。"),
+    ]) {
+      const { api } = fakeGitHub(world);
+      assert.equal(mergePr(["--pr", "5", "--screen-later"], deps(api)), 0);
+    }
+  });
+
   it("--screen-later でも、画面のほかの OK が要るか、release への PR でなければマージしない", () => {
     const toMain = intoRelease("要る（APV-01）");
     toMain["GET repos/o/r/pulls/5"].base = { ref: "main" };
@@ -858,6 +872,15 @@ describe("merge-pr", () => {
       intoRelease("要る（APV-01）", "要る"),
       intoRelease("要る（APV-01）", "要る（APV-02）"),
       intoRelease("要る（理由）"),
+      // 本文だけが、画面のほかの OK も要るとしているか、要る理由の ID を書いていない
+      intoRelease("要る（APV-01、APV-04）", "要る（APV-01）"),
+      intoRelease("要る（理由）", "要る（APV-01）"),
+      intoRelease("要る: APV-01（画面と、APV-04 の部品）", "要る（APV-01）"),
+      // ID のない項目がある。各リポジトリが一覧に足したものなど
+      intoRelease("要る（APV-01）", "要る（APV-01、ai-review を変える PR）"),
+      intoRelease("要る（APV-01）", "要る（APV-01（画面）、独自の項目（理由））"),
+      intoRelease("要る: APV-01（画面）と独自の項目に当たる。", "要る（APV-01）"),
+      intoRelease("要る: APV-01（画面）\n\n- 独自の項目", "要る（APV-01）"),
       intoRelease("要る（APV-01）", "はっきりしない（APV-01）"),
       intoRelease("要る（APV-01）", undefined, {
         files: [{ filename: ".github/workflows/x.yml" }],

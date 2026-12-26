@@ -114,6 +114,11 @@ const RELEASE_BRANCH = /^release\/[\w.-]+$/;
 // どの番号が「OK が要る変更」かは写さない。番号が増えたときに、読み落として後でもらう側に倒れないようにするため
 const APV_ID = /APV-\d{2}/g;
 const SCREEN_ID = "APV-01";
+// 「要る」の理由が画面だけの形。担当と OK の一覧の項目の名前（「APV-01 仕様と画面」）と、文の終わりの「に当たる。」はあってもよい
+const SCREEN_ITEM = `${SCREEN_ID}(?: 仕様と画面)?`;
+const ONLY_SCREEN = new RegExp(
+  `^${SCREEN_ITEM}(?:、${SCREEN_ITEM})*(?:に当たる)?。?$`,
+);
 
 /** release のブランチへの PR か */
 export function intoRelease(pr) {
@@ -186,7 +191,7 @@ export function latestAiReview(reviews) {
     skipped,
     verdict,
     okRequired,
-    okText: okLine ?? "",
+    okText: okLine?.slice(REVIEW_OK_LABEL.length).trim() ?? "",
     counts: {
       critical: count("クリティカル"),
       warning: count("警告"),
@@ -253,14 +258,29 @@ export function okRequiredOf({ body, review, workflows }) {
   );
 }
 
-/** 文の中の APV の ID を、重なりなく並べる */
-function apvIds(text) {
-  return new Set(String(text ?? "").match(APV_ID));
-}
-
-/** ID が、画面（APV-01）だけか */
-function onlyScreen(ids) {
-  return ids.size === 1 && ids.has(SCREEN_ID);
+/**
+ * 「要る」の理由が、画面（APV-01）だけかを読む。「要る（APV-01）」か「要る: APV-01（理由）」の形で、項目を「、」で並べたものだけを読む。
+ * ID のない項目（各リポジトリが一覧に足したものなど）や、この形で読めない文が 1 つでもあれば false。知らないものを画面と取り違えて、OK を後に回さないため。
+ * 項目の後ろの（）の中は理由として飛ばす。ただし、ほかの APV の ID があれば false。
+ * @param {string | null} text 「要る」で始まる文
+ */
+function onlyScreen(text) {
+  const flat = plainLine(text ?? "")
+    .replace(/^要る／要らない\s*[:：]\s*/, "")
+    .replace(/\(/g, "（")
+    .replace(/\)/g, "）")
+    .replace(/\s+/g, " ");
+  if ((flat.match(APV_ID) ?? []).some((id) => id !== SCREEN_ID)) {
+    return false;
+  }
+  const reason = /^要る(?:（(.*)）|[:：] ?(.*))$/.exec(flat);
+  let items = reason?.[1] ?? reason?.[2] ?? "";
+  // 内側の（）から順に外す
+  for (let before = ""; before !== items; ) {
+    before = items;
+    items = items.replace(/（[^（）]*）/g, "");
+  }
+  return ONLY_SCREEN.test(items.trim());
 }
 
 /**
@@ -314,8 +334,8 @@ export function evaluate(api, repo, number, { ok, screenLater = false } = {}) {
   // --ok が要るのは、OK が要る PR と、受け入れる警告がある PR。マージの道具もこの値を使う
   const okNeeded = okRequired || accepted !== null;
   const hasOk = typeof ok === "string" && ok.trim() !== "";
-  // 後でもらえるのは、画面の OK だけが要る PR。本文と AI レビューの両方が、画面の ID だけを挙げているときに限る。
-  // ほかの ID が書いてあるか、どちらかに ID がなくて要る理由を読めないときは、今もらう
+  // 後でもらえるのは、画面の OK だけが要る PR。本文と AI レビューの両方が、画面の項目だけを挙げているときに限る。
+  // ほかの項目が書いてあるか、どちらかの要る理由を読めないときは、今もらう
   const later =
     screenLater &&
     intoRelease(pr) &&
@@ -323,14 +343,14 @@ export function evaluate(api, repo, number, { ok, screenLater = false } = {}) {
     review !== null &&
     review.okRequired !== null &&
     workflows?.length === 0 &&
-    onlyScreen(apvIds(section(pr.body, OK_HEADING))) &&
-    onlyScreen(apvIds(review.okText));
+    onlyScreen(section(pr.body, OK_HEADING)) &&
+    onlyScreen(review.okText);
   const okText = hasOk
     ? "。--ok あり"
     : later
       ? "。画面の OK は、main へ入れる PR でもらう"
       : screenLater
-        ? "。--ok がない。後でもらえるのは、release への PR で、画面（APV-01）の OK だけが要るとき"
+        ? "。--ok がない。後でもらえるのは、release への PR で、画面（APV-01）の OK だけが要るとき。本文の欄は「要る: APV-01（理由）」の形で書く"
         : "。--ok がない";
 
   const conditions = [
