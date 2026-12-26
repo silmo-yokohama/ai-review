@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { after, describe, it } from "node:test";
 import { ToolError } from "../tools/lib/github.mjs";
 import { latestAiReview } from "../tools/lib/pr.mjs";
-import { gitIn, main, MAX_COMMITS } from "./release-check.mjs";
+import { gitIn, main, MAX_CALLS, MAX_COMMITS } from "./release-check.mjs";
 
 const REPO = "o/r";
 const RELEASE = "release/v2";
@@ -61,7 +61,6 @@ const review = (sha, { verdict = "マージ可", ok = "要らない", ...extra }
   commit_id: sha,
   user: BOT,
   state: "COMMENTED",
-  submitted_at: "2026-12-26T12:00:00Z",
   ...extra,
 });
 
@@ -81,7 +80,7 @@ const pull = (number, mergedAs, extra = {}) => ({
 });
 
 /** GitHub の偽物。決めていない道は 404 にする */
-function github(repo, pulls, { reviews = [], pr = {}, post } = {}) {
+function github(repo, pulls, { reviews = [], pr = {}, post, activity = {} } = {}) {
   const head = repo.git("rev-parse", RELEASE);
   repo.git("update-ref", "refs/remotes/origin/main", "main");
   const posted = [];
@@ -107,9 +106,15 @@ function github(repo, pulls, { reviews = [], pr = {}, post } = {}) {
     routes[`pulls/${item.number}/files`] = files;
     routes[`pulls/${item.number}/commits`] = list;
     routes[`issues/${item.number}/events`] = events;
-    routes[`commits/c${item.number}`] = { files };
+    for (const { sha } of list) routes[`commits/${sha}`] = { files };
   }
   const api = (method, path, body) => {
+    if (path.startsWith(`repos/${REPO}/activity?`)) {
+      const query = new URLSearchParams(path.split("?")[1]);
+      assert.equal(query.get("ref"), `refs/heads/${RELEASE}`);
+      const type = query.get("activity_type");
+      return type in activity ? activity[type] : [];
+    }
     const key = path.replace(`repos/${REPO}/`, "").split("?")[0];
     if (method === "POST") {
       if (post) post();
@@ -297,18 +302,55 @@ describe("release-check: 省かない", () => {
     );
   });
 
-  it("中の PR の入れ先が、AI レビューのあとで変わった", () => {
+  it("中の PR の入れ先が変わったことがある（いつ変わったかは見ない）", () => {
     const repo = repository();
     const one = repo.on(RELEASE, { "b.txt": "b" });
-    const at = (event, created_at) =>
-      check(repo, [pull(1, one, { events: [{ event, created_at }] })]);
-    for (const event of ["base_ref_changed", "automatic_base_change_succeeded"]) {
-      assertReviewed(at(event, "2026-12-26T13:00:00Z"), /入れ先が変わった/);
+    const having = (event) =>
+      check(repo, [pull(1, one, { events: [{ event }] })]);
+    for (const event of [
+      "base_ref_changed",
+      "base_ref_force_pushed",
+      "automatic_base_change_succeeded",
+    ]) {
+      assertReviewed(having(event), /#1 は、入れ先が変わったことがある/);
     }
-    assertReviewed(at("base_ref_changed", undefined), /入れ先が変わった/);
-    // レビューの前の変更と、ほかの出来事は関わらない
-    assert.equal(at("base_ref_changed", "2026-12-26T11:00:00Z").skip, true);
-    assert.equal(at("labeled", "2026-12-26T13:00:00Z").skip, true);
+    // ほかの出来事は関わらない
+    assert.equal(having("labeled").skip, true);
+    assert.equal(having("head_ref_force_pushed").skip, true);
+  });
+
+  it("release を force push したか、消したことがある。動きを読めないときも省かない", () => {
+    const repo = repository();
+    const one = repo.on(RELEASE, { "b.txt": "b" });
+    for (const type of ["force_push", "branch_deletion"]) {
+      assertReviewed(
+        check(repo, [pull(1, one)], {
+          activity: { [type]: [{ activity_type: type }] },
+        }),
+        /force push したか、消したことがある/,
+      );
+    }
+    assertReviewed(
+      check(repo, [pull(1, one)], { activity: { force_push: null } }),
+      /ブランチの動きを読めない/,
+    );
+  });
+
+  it("GitHub の API を呼ぶ回数が、上限を超える", () => {
+    const repo = repository();
+    // 中の PR のコミットが多いと、ワークフローに触れたかを見る回数が増える
+    const list = Array.from({ length: 99 }, (_, i) => ({ sha: `x${i}` }));
+    const pulls = (count) =>
+      Array.from({ length: count }, (_, i) =>
+        pull(i + 1, repo.on(RELEASE, { "b.txt": `${i}` }), {
+          list,
+          commits: list.length,
+        }),
+      );
+    const few = pulls(2);
+    assert.equal(check(repo, few).skip, true);
+    const many = [...few, ...pulls(Math.ceil(MAX_CALLS / list.length))];
+    assertReviewed(check(repo, many), /呼ぶ回数が、上限の/);
   });
 
   it("main のほかのブランチを取り込んだ", () => {

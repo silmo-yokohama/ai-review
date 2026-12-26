@@ -2,8 +2,9 @@
 // release のブランチから既定のブランチへの PR で、中身が全部 AI レビューを通ったものだけなら、AI レビューを省くと決め、PR に知らせを残す。
 // 省けるのは、PR のコミットが全部、次のどちらかのときだけ。
 // - release に squash で入った PR のコミットで、その PR の最後のコミットへの AI レビューが「マージ可」。
-//   既定のブランチを取り込んだ PR と、レビューのあとで入れ先を変えた PR は当てない
+//   既定のブランチを取り込んだ PR と、入れ先を変えた PR は当てない
 // - 既定のブランチをぶつかりなく取り込んだマージのコミット（git が自動でするマージと、中身が同じ）
+// release のブランチを force push したか、消して作り直したときも省かない。前のレビューが、今の中身を見たものか分からないため。
 // 1 つでも外れるもの、確かめられないもの、途中の失敗があれば、省かない（今までどおりレビューする）。
 // 知らせを PR に残せなかったときも省かない。省いたことが PR で見えなくなるため。
 // 外の部品は使わない（Node の標準と gh と git だけ）。
@@ -19,23 +20,24 @@ import {
   isReleasePr,
   latestAiReview,
   MERGEABLE_VERDICT,
-  okFromBody,
+  okRequiredOf,
   readPrCommits,
   REVIEW_OK_LABEL,
   SKIP_HEADING,
 } from "../tools/lib/pr.mjs";
 import { judgePr, safeText } from "./judge-review.mjs";
 
-// 確かめるコミットの上限。GitHub の API を呼べる回数（1 時間に 1,000 回）を、続きの AI レビューの分まで使い切らないため
-export const MAX_COMMITS = 100;
+// GitHub の API を呼ぶ回数の上限。リポジトリごとに 1 時間 1,000 回までなので、続きの AI レビューの分を残す
+export const MAX_CALLS = 500;
+// 確かめるコミットの上限。1 つにつき 5 回は呼ぶので、これを超えたら、呼び始める前にやめる
+export const MAX_COMMITS = MAX_CALLS / 5;
 // 理由と番号を並べる数の上限
 const MAX_LISTED = 20;
 const SHA = /^[0-9a-f]{40}$/;
-// PR の入れ先（base）が変わったことを表す、GitHub の出来事の名前
-const BASE_CHANGED = new Set([
-  "base_ref_changed",
-  "automatic_base_change_succeeded",
-]);
+// PR の入れ先（base）が変わったことを表す、GitHub の出来事の名前の頭
+const BASE_CHANGED = /^(base_ref_|automatic_base_change_)/;
+// ブランチの前の中身を捨てる動き（GitHub の「repository activity」の種類の名前）
+const REWOUND = ["force_push", "branch_deletion"];
 
 /**
  * git を呼ぶ口を作る。merge-tree は、ぶつかると 1 で終わるので、終わりのコードも返す
@@ -132,6 +134,36 @@ export function checkCommits({ api, git, repo, release, base, head }) {
   return { problems, prs: reviewed, merges, okReasons };
 }
 
+/**
+ * release のブランチを force push したか、消したことがあるか。
+ * あると、中の PR のレビューのときにはあって今はないコミットの中身が、PR の squash に混ざって入ることがある
+ */
+function rewound(api, repo, release) {
+  const ref = encodeURIComponent(`refs/heads/${release}`);
+  return REWOUND.some((type) => {
+    const list = api(
+      "GET",
+      `repos/${repo}/activity?ref=${ref}&activity_type=${type}&per_page=1`,
+    );
+    if (!Array.isArray(list)) {
+      throw new Error("release のブランチの動きを読めない");
+    }
+    return list.length > 0;
+  });
+}
+
+/** 呼ぶ回数が limit を超えたらエラーにする、api の包み */
+function limitCalls(api, limit) {
+  let calls = 0;
+  return (...args) => {
+    calls += 1;
+    if (calls > limit) {
+      throw new Error(`GitHub の API を呼ぶ回数が、上限の ${limit} 回を超えた`);
+    }
+    return api(...args);
+  };
+}
+
 /** 既定のブランチを、ぶつかりなく取り込んだマージか。違えば理由を返す */
 function mergeProblem(git, onBase, sha, [ours, theirs]) {
   if (!onBase.has(theirs)) {
@@ -180,14 +212,13 @@ function reviewedPr({ api, repo, release, onBase, sha }) {
   if (review.verdict !== MERGEABLE_VERDICT) {
     return { problem: `#${number} の AI レビューが「マージ可」でない` };
   }
-  // 入れ先が変わると、同じコミットでも差分が変わる。前の入れ先で見たレビューは、中身の全部を見ていないことがある
+  // 入れ先が変わると、同じコミットでも差分が変わる。前の入れ先で見たレビューは、中身の全部を見ていないことがある。
+  // レビューは始まったときの入れ先で差分を読むので、結果の時刻より前の変更でも、見ていないことがある。時刻は比べない
   const moved = fetchAll(api, `repos/${repo}/issues/${number}/events`).some(
-    ({ event, created_at: at }) =>
-      BASE_CHANGED.has(event) &&
-      !(Date.parse(at) < Date.parse(review.submittedAt)),
+    ({ event }) => BASE_CHANGED.test(event),
   );
   if (moved) {
-    return { problem: `#${number} は、AI レビューのあとで入れ先が変わった` };
+    return { problem: `#${number} は、入れ先が変わったことがある` };
   }
   // 既定のブランチを取り込んだ PR を squash で入れると、ぶつかりを直した分がふつうの変更と見分けられなくなる
   const pr = api("GET", `repos/${repo}/pulls/${number}`);
@@ -209,22 +240,24 @@ function reviewedPr({ api, repo, release, onBase, sha }) {
  * （tools/lib/pr.mjs の WORKFLOW_PATHS）
  */
 function okReasonsOf(api, repo, reviewed) {
-  const asked = reviewed.filter(
-    ({ pr, review }) =>
-      review.okRequired !== false || okFromBody(pr.body).required,
+  const asked = reviewed.filter(({ pr, review }) =>
+    okRequiredOf({ body: pr.body, review, workflows: [] }),
   );
   if (asked.length > 0) {
     return [
       `中の PR の本文か AI レビューが「要る」か、読めない（${numbers(asked)}）`,
     ];
   }
-  const touched = reviewed.filter(({ number, pr, commits }) => {
-    const workflows = changedWorkflows(api, repo, number, {
-      changedFiles: pr.changed_files,
-      commits,
-    });
-    return workflows === null || workflows.length > 0;
-  });
+  const touched = reviewed.filter(({ number, pr, commits, review }) =>
+    okRequiredOf({
+      body: pr.body,
+      review,
+      workflows: changedWorkflows(api, repo, number, {
+        changedFiles: pr.changed_files,
+        commits,
+      }),
+    }),
+  );
   return touched.length > 0
     ? [
         `中の PR がワークフローに触れるか、確かめられない（${numbers(touched)}）`,
@@ -301,6 +334,12 @@ export function decide({ api, git, repo, number, head, judge }) {
   if (hasAiReview(reviews)) {
     return { skip: false, reasons: ["この PR に、もう AI レビューが出ている"] };
   }
+  if (rewound(api, repo, pr.head.ref)) {
+    return {
+      skip: false,
+      reasons: ["release のブランチを force push したか、消したことがある"],
+    };
+  }
   const { problems, prs, merges, okReasons } = checkCommits({
     api,
     git,
@@ -345,7 +384,14 @@ export function main(args, deps = {}) {
   let result;
   try {
     const number = Number(prNumber);
-    result = decide({ api, git, repo, number, head, judge });
+    result = decide({
+      api: limitCalls(api, MAX_CALLS),
+      git,
+      repo,
+      number,
+      head,
+      judge,
+    });
     if (result.skip && !result.noticed && !dryRun) {
       api("POST", `repos/${repo}/pulls/${number}/reviews`, {
         commit_id: head,

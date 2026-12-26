@@ -852,6 +852,10 @@ describe("merge-pr", () => {
     for (const world of [
       toMain,
       intoRelease("要る（APV-01、APV-05）"),
+      // 知らない番号も、画面のほかとして数える
+      intoRelease("要る（APV-01、APV-15）"),
+      // AI レビューが、要る理由の ID を書いていない
+      intoRelease("要る（APV-01）", "要る"),
       intoRelease("要る（APV-01）", "要る（APV-02）"),
       intoRelease("要る（理由）"),
       intoRelease("要る（APV-01）", "はっきりしない（APV-01）"),

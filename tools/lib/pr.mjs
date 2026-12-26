@@ -110,8 +110,9 @@ export function acceptedWarnings(body) {
 
 // 大きい変更をためるブランチの名前（dev-guideline の FLOW-14）
 const RELEASE_BRANCH = /^release\/[\w.-]+$/;
-// OK が要る変更の ID（dev-guideline の APV-01〜APV-08）と、そのうちの画面の ID
-const APV_ID = /APV-0[1-8]/g;
+// OK の欄に出る ID の形と、そのうちの画面の ID（dev-guideline の rules/approval.md）。
+// どの番号が「OK が要る変更」かは写さない。番号が増えたときに、読み落として後でもらう側に倒れないようにするため
+const APV_ID = /APV-\d{2}/g;
 const SCREEN_ID = "APV-01";
 
 /** release のブランチへの PR か */
@@ -154,7 +155,7 @@ export function hasAiReview(reviews) {
  * 本文が「## レビュー結果」で始まるもの。ほかの人が同じ見出しで出したもの、下書きと取り下げられたものは数えない。
  * 省いた知らせ（SKIP_HEADING）も同じように読み、skipped を true にする。verdict は空にし、「マージ可」と取り違えないようにする。
  * okRequired は、結果の形の「SilMo さんの OK:」の行の頭の語で読み、行がない、読めないときは null。
- * @returns {null | {commitId: string, submittedAt?: string, skipped: boolean, verdict: string, okRequired: boolean | null, okText: string, counts: Record<string, number>, url: string}}
+ * @returns {null | {commitId: string, skipped: boolean, verdict: string, okRequired: boolean | null, okText: string, counts: Record<string, number>, url: string}}
  */
 export function latestAiReview(reviews) {
   const last = byWorkflow(reviews, [REVIEW_HEADING, SKIP_HEADING]).at(-1);
@@ -182,7 +183,6 @@ export function latestAiReview(reviews) {
     Number(new RegExp(`${label}: (\\d+) 件`).exec(body)?.[1] ?? 0);
   return {
     commitId: last.commit_id,
-    submittedAt: last.submitted_at,
     skipped,
     verdict,
     okRequired,
@@ -238,6 +238,32 @@ export function summarizeChecks(checkRuns, combinedStatus) {
 }
 
 /**
+ * SilMo さんの OK が要るか。本文の欄、AI レビュー、ワークフローに触れたかの、どれかで要れば要る。
+ * マージの道具（evaluate）と、省いた知らせ（scripts/release-check.mjs）の両方が、ここで決める。
+ * AI レビューがない（null）ときは、レビューの条件で止まるので、ここでは見ない
+ * @param {{body: string | null, review: null | {okRequired: boolean | null}, workflows: string[] | null}} pr
+ *   workflows は changedWorkflows の結果。読みきれなければ null で、要るとする
+ */
+export function okRequiredOf({ body, review, workflows }) {
+  return (
+    okFromBody(body).required ||
+    (review !== null && review.okRequired !== false) ||
+    workflows === null ||
+    workflows.length > 0
+  );
+}
+
+/** 文の中の APV の ID を、重なりなく並べる */
+function apvIds(text) {
+  return new Set(String(text ?? "").match(APV_ID));
+}
+
+/** ID が、画面（APV-01）だけか */
+function onlyScreen(ids) {
+  return ids.size === 1 && ids.has(SCREEN_ID);
+}
+
+/**
  * PR を GitHub から読み、マージの条件を 1 つずつ確かめる。
  * @param {Function} api
  * @param {string} repo
@@ -283,21 +309,13 @@ export function evaluate(api, repo, number, { ok, screenLater = false } = {}) {
       : workflows.length > 0
         ? `。ワークフローに触れる（${workflows.slice(0, 3).join("、")}${workflows.length > 3 ? ` ほか ${workflows.length - 3} 件` : ""}）ので要るとした`
         : "";
-  const okRequired =
-    okBody.required ||
-    (review !== null && review.okRequired !== false) ||
-    workflows === null ||
-    workflows.length > 0;
+  const okRequired = okRequiredOf({ body: pr.body, review, workflows });
   const accepted = acceptedWarnings(pr.body);
   // --ok が要るのは、OK が要る PR と、受け入れる警告がある PR。マージの道具もこの値を使う
   const okNeeded = okRequired || accepted !== null;
   const hasOk = typeof ok === "string" && ok.trim() !== "";
-  // 後でもらえるのは、画面の OK だけが要る PR。ほかの ID が書いてあるか、要る理由を読めないときは、今もらう
-  const ids = new Set(
-    `${section(pr.body, OK_HEADING) ?? ""}\n${review?.okText ?? ""}`.match(
-      APV_ID,
-    ),
-  );
+  // 後でもらえるのは、画面の OK だけが要る PR。本文と AI レビューの両方が、画面の ID だけを挙げているときに限る。
+  // ほかの ID が書いてあるか、どちらかに ID がなくて要る理由を読めないときは、今もらう
   const later =
     screenLater &&
     intoRelease(pr) &&
@@ -305,8 +323,8 @@ export function evaluate(api, repo, number, { ok, screenLater = false } = {}) {
     review !== null &&
     review.okRequired !== null &&
     workflows?.length === 0 &&
-    ids.size === 1 &&
-    ids.has(SCREEN_ID);
+    onlyScreen(apvIds(section(pr.body, OK_HEADING))) &&
+    onlyScreen(apvIds(review.okText));
   const okText = hasOk
     ? "。--ok あり"
     : later
