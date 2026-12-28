@@ -397,7 +397,10 @@ describe("release-check: 省かない", () => {
     ]) {
       const repo = repository();
       const one = repo.on(RELEASE, { "b.txt": "b" });
-      assertReviewed(check(repo, [pull(1, one, extra)]), /ではない/);
+      assertReviewed(
+        check(repo, [pull(1, one, extra)]),
+        /squash で入った PR のコミットではない/,
+      );
     }
     // PR のコミットを、そのまま release に入れた（rebase など）。最後のコミットだけが merge_commit_sha と同じになる
     const repo = repository();
@@ -423,11 +426,12 @@ describe("release-check: 省かない", () => {
     const one = repo.on(RELEASE, { "b.txt": "b" });
     const base = { ref: "main", repo: { full_name: REPO, default_branch: "main" } };
     const head = { ref: RELEASE, sha: one, repo: { full_name: REPO } };
+    const notRelease = /release から既定のブランチへの PR ではない/;
     for (const [pr, reason] of [
-      [{ head: { ...head, ref: "feat/x" } }, /release から既定のブランチへの PR ではない/],
-      [{ head: { ...head, ref: "release/a/b" } }, /ではない/],
-      [{ head: { ...head, repo: { full_name: "fork/r" } } }, /ではない/],
-      [{ base: { ...base, ref: "release/v1" } }, /ではない/],
+      [{ head: { ...head, ref: "feat/x" } }, notRelease],
+      [{ head: { ...head, ref: "release/a/b" } }, notRelease],
+      [{ head: { ...head, repo: { full_name: "fork/r" } } }, notRelease],
+      [{ base: { ...base, ref: "release/v1" } }, notRelease],
       [{ head: { ...head, sha: "f".repeat(40) } }, /新しいコミットが入った/],
     ]) {
       assertReviewed(check(repo, [pull(1, one)], { pr }), reason);
