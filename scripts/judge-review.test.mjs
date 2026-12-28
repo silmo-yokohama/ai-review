@@ -132,6 +132,19 @@ describe("validateRules", () => {
     );
   });
 
+  it("overrides を値なしで書くと、上書きなしになる", () => {
+    assert.deepEqual(
+      validateRules({ approval: [], reviewers: {}, overrides: null }).overrides,
+      [],
+    );
+  });
+
+  const withOverride = (override) => ({
+    approval: [],
+    reviewers: {},
+    overrides: [override],
+  });
+
   const invalid = [
     ["一番上が対応でない", []],
     ["approval がない", { reviewers: {} }],
@@ -180,14 +193,12 @@ describe("validateRules", () => {
       "overrides が並びでない",
       { approval: [], reviewers: {}, overrides: { rule: "DEP-03" } },
     ],
-    [
-      "上書きの ID の形が違う",
-      {
-        approval: [],
-        reviewers: {},
-        overrides: [{ rule: "dep-3", reason: "x" }],
-      },
-    ],
+    ["上書きの 1 件が対応でない", withOverride("DEP-03")],
+    ["上書きの ID が小文字", withOverride({ rule: "dep-03", reason: "x" })],
+    ["上書きの ID が 1 桁", withOverride({ rule: "DEP-3", reason: "x" })],
+    ["上書きの ID が 3 桁", withOverride({ rule: "DEP-003", reason: "x" })],
+    ["上書きの ID の前に余分な文字", withOverride({ rule: "xDEP-03", reason: "x" })],
+    ["上書きの理由が空白だけ", withOverride({ rule: "DEP-03", reason: " \n" })],
     [
       "上書きの理由がない",
       { approval: [], reviewers: {}, overrides: [{ rule: "DEP-03" }] },
@@ -479,6 +490,35 @@ describe("judge", () => {
       result.reviewers.run.map((entry) => entry.role),
       ["汎用"],
     );
+  });
+
+  const itemsOf = (files, dependabot) =>
+    judge(rules, files, dependabot).approval.map((hit) => hit.item);
+
+  it("Dependabot の PR でも、except-dependabot のない項目と、一覧の変更は当てる", () => {
+    assert.deepEqual(
+      itemsOf(
+        [{ filename: "supabase/migrations/1.sql" }, { filename: RULES_PATH }],
+        true,
+      ).sort(),
+      ["2. データベースの形", RULES_CHANGE_ITEM].sort(),
+    );
+  });
+
+  it("一覧のファイルを別の名前に動かしても、一覧の変更として当てる", () => {
+    assert.deepEqual(
+      itemsOf(
+        [{ filename: "docs/old-rules.yml", previous_filename: RULES_PATH }],
+        false,
+      ),
+      [RULES_CHANGE_ITEM],
+    );
+  });
+
+  it("Dependabot の PR で package.json の差分を読めないときは、大きい版上げだけを当てる", () => {
+    assert.deepEqual(itemsOf([{ filename: "package.json" }], true), [
+      "1. 仕様と画面（画面を描く部品の大きい版上げ）",
+    ]);
   });
 });
 

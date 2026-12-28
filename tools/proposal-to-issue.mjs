@@ -69,7 +69,7 @@ export function main(argv, deps) {
     }
     if (issue.state === "closed" && issue.state_reason !== "not_planned") {
       throw new ToolError(
-        `#${appendTo} は直して閉じてある。同じ提案がまた出たなら --new で作る`,
+        `#${appendTo} は「完了」で閉じてある（直ったか、当てはまらなくなった）。同じ提案がまた出たなら --new で作る`,
       );
     }
     api("POST", `repos/${repo}/issues/${appendTo}/comments`, {
@@ -98,10 +98,10 @@ export function main(argv, deps) {
     if (same.length > 0 && !args.new) {
       write(
         [
-          `同じファイル（${file}）の「${LABEL}」の issue がある。読んで、同じ趣旨なら --append 番号、違えば --new を付けてもう一度流す。`,
+          `同じファイル（${file}）の「${LABEL}」の issue がある。読んで、同じ趣旨なら --append 番号、違うか、同じ趣旨でも「完了」で閉じてあれば --new を付けてもう一度流す。`,
           ...same.map(
             (issue) =>
-              `- #${issue.number} ${issue.title}（${issue.state === "open" ? "開いている" : issue.state_reason === "not_planned" ? "対応しないで閉じた" : "閉じた"}）`,
+              `- #${issue.number} ${issue.title}（${issue.state === "open" ? "開いている" : issue.state_reason === "not_planned" ? "「対応しない」で閉じた" : "「完了」で閉じた"}）`,
           ),
           "",
         ].join("\n"),

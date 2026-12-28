@@ -53,7 +53,7 @@ jobs:
       # コミットの SHA で固定し、版を注記する。dev-guideline の版を上げるときは、この SHA と注記を直す PR を出す（README.md の版の決まり）
       - name: 開発の共通の決まりを読む
         id: read
-        uses: silmo-yokohama/dev-guideline/review-input@4ecfa63c6f485fd870bc9260c091985616128862 # v1.0.15
+        uses: silmo-yokohama/dev-guideline/review-input@01b7663ac4b72f56b2fe71f5f7fd74b3c3200d8e # v1.0.18
 
   review:
     needs: guideline
@@ -108,7 +108,9 @@ jobs:
 
       # 別のジョブに分けず、このジョブの中で決める。ジョブごと飛ばすと check run が skipped になり、
       # このジョブを必須の検査にしているリポジトリで、省いてよいと確かめないまま通ってしまうため。
-      # このステップが失敗しても止めず、省かない側（ふつうのレビュー）に進む
+      # このステップが失敗しても止めず、省かない側（ふつうのレビュー）に進む。
+      # 下の if と、上の fetch-depth の startsWith は、粗い絞り込み。省ける PR の形の正本は tools/lib/pr.mjs の isReleasePr。
+      # release のブランチの名前の決まりを変えるときは、3 か所とも直す
       - name: release からの PR で、レビューを省けるかを確かめる
         id: release
         if: >-

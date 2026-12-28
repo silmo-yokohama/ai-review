@@ -64,7 +64,7 @@ infra（silmo-yokohama/infra）は性質が違うので、どちらも使わず�
 
 release へ直接入れたコミット、ぶつかりを直した取り込み、手で変えたものを混ぜた取り込み、main のほかのブランチの取り込みが 1 つでもあれば、省かずにふつうにレビューする。コミットが 100 個を超えるとき、GitHub の API を呼ぶ回数が 500 回を超えるとき、GitHub や git から読めなかったとき、知らせを PR に残せなかったときも省かない。省かなかった理由は、Actions の実行のまとめに出る。
 
-省いたときは、`github-actions[bot]` が「## AI レビューを省いた」で始まるレビューを PR に残す。書くのは、対象のコミット、中の PR の番号、main を取り込んだ回数、SilMo さんの OK が要るか。
+省いたときは、`github-actions[bot]` が「## AI レビューを省いた」で始まるレビューを PR に残す。書くのは、対象のコミット、中の PR の番号、main を取り込んだ回数、SilMo さんの OK が要るか。手元で `scripts/release-check.mjs` に `--dry-run` を付けて動かしたときは、省くかを決めて出すだけで、PR には何も残さない。
 
 - **OK が要るか:** 次のどれかに当たれば「要る」とする。省いた PR では AI が見ないので、スクリプトが書く。担当と OK の一覧の機械の判定で当たるか、判定できない。中の PR の本文か AI レビューが「要る」か、読めない。中の PR がワークフローに触れる（[AI レビューの見分け方](#作業する-ai-の道具)）
 - **自動の検査は省かない:** 省くのは AI レビューだけ。CI は今までどおり動き、マージの道具も合格を確かめる
@@ -132,7 +132,7 @@ node "$d/tools/pr-status.mjs" --pr 12
 | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
 | `open-pr.mjs`           | 本文の「SilMo さんの OK」の書き出しが「要る」か「要らない」になっているかを確かめて、PR を出す。下書きで出し、`--label` のラベルを付けてから下書きを外す（`--draft` なら下書きのまま）                           | [PR の流れ](https://github.com/silmo-yokohama/dev-guideline/blob/v1/rules/workflow.md#flow-08)                                                      |
 | `reply-findings.mjs`    | JSON のファイル（`[{"comment": 番号, "body": "返信"}]`）の返信を指摘のコメントに付け、スレッドを畳む。畳むのだけ失敗したら `--only-resolve` でやり直す                                                           | [指摘を受けたとき](docs/handling-findings.md) の 5 と 6                                       |
-| `proposal-to-issue.mjs` | 提案を 1 件、ラベル「AI レビューの提案」の issue にし、提案のコメントに返信して畳む。同じファイルの issue があれば止まって一覧を出すので、読んで、同じ趣旨なら `--append 番号`、違えば `--new` を付けて流し直す  | [提案を issue に回す](docs/handling-findings.md#提案を-issue-に回す)                          |
+| `proposal-to-issue.mjs` | 提案を 1 件、ラベル「AI レビューの提案」の issue にし、提案のコメントに返信して畳む。同じファイルの issue があれば止まって一覧を出すので、読んで、同じ趣旨なら `--append 番号`、違うか、「完了」で閉じてあれば `--new` を付けて流し直す  | [提案を issue に回す](docs/handling-findings.md#提案を-issue-に回す)                          |
 | `pr-status.mjs`         | 最新の AI レビュー、自動の検査、畳んでいない指摘、SilMo さんの OK、マージの条件を出す（`--json` も）。何も書き込まない                                                                                           | [マージの条件](https://github.com/silmo-yokohama/dev-guideline/blob/v1/rules/workflow.md#flow-11)                                                |
 | `merge-pr.mjs`          | マージの条件を確かめ、全部そろえば、確かめた先頭のコミットを指定して squash でマージする。main のコミットは、題を「PR のタイトル (#番号)」、本文を PR のコミットの題の箇条書きにする。`--dry-run` は確かめるだけ | [マージの条件](https://github.com/silmo-yokohama/dev-guideline/blob/v1/rules/workflow.md#flow-11)、[PR の流れ](https://github.com/silmo-yokohama/dev-guideline/blob/v1/rules/workflow.md#flow-08) の 5 |
 
@@ -175,7 +175,7 @@ Claude のサブスクのトークンは、GitHub の秘密には置かず、AWS
 AWS のログインの入口と役割（`github-actions-claude-code`）、トークンの置き方と入れ替え方は、infra が持つ（`terraform/foundation/github-actions.tf`、`docs/runbooks/claude-code-oauth-token.md`）。役割はそのパラメータを読むことしかできない。
 
 - PR のイベントで動く実行は、SilMo さんのアカウントのどのリポジトリからでも使える。新しいリポジトリでも、自動のレビューは infra を変えずに動く
-- フォークから出た PR では、GitHub がジョブの書き込みの権限を読むだけに落とし、AWS へのログイン（`id-token: write`）も渡さない。公開のリポジトリに知らない人が PR を出しても、ログインで止まり、Claude のトークンは読めない
+- フォークから出た PR では、GitHub がジョブの書き込みの権限を読むだけに落とし、AWS へのログイン（`id-token: write`）も渡さない。公開のリポジトリに知らない人が PR を出しても、ログインで止まり、Claude のトークンは読めない。非公開のリポジトリでは、Settings の Actions の「Send write tokens to workflows from pull requests」をオンにするとこの守りが外れうるので、オンにしない（役割の条件では、フォークの PR を見分けられない）
 - main のブランチで動く実行（手で流す再レビュー）は、infra の役割の条件にリポジトリの名前が載っているときだけ使える。main で動く実行は、手で流したとき以外（schedule、コメントのイベントなど）も区別できないので、リポジトリを名指しする
 - main 以外のブランチで動く実行からは使えない。ワークフローの if は、そのブランチのワークフローを書き換えれば効かず、守りにならないため
 
