@@ -133,7 +133,8 @@ function check(repo, pulls, options = {}) {
   const { api, head, posted } = github(repo, pulls, options);
   let output = "";
   let summary = "";
-  const result = main([REPO, String(PR), options.head ?? head, repo.dir], {
+  const args = [REPO, String(PR), options.head ?? head, repo.dir];
+  const result = main([...args, ...(options.flags ?? [])], {
     api,
     git: gitIn(repo.dir),
     judge: options.judge ?? (() => ({ result: { approval: [] } })),
@@ -198,6 +199,15 @@ describe("release-check: 省く", () => {
     });
     assert.equal(result.skip, true);
     assert.deepEqual(result.posted, []);
+  });
+
+  it("--dry-run なら、省くと決めても知らせを残さない", () => {
+    const repo = repository();
+    const one = repo.on(RELEASE, { "b.txt": "b" });
+    const result = check(repo, [pull(1, one)], { flags: ["--dry-run"] });
+    assert.equal(result.skip, true);
+    assert.deepEqual(result.posted, []);
+    assert.match(result.summary, /## AI レビューを省いた/);
   });
 });
 
