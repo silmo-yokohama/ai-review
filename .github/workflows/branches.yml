@@ -1,0 +1,36 @@
+# 仕様: README.md#権限
+# PR をマージしたら、使い終わったブランチを消す。中身は共通の部品にある
+name: Branches
+
+on:
+  pull_request:
+    types: [closed]
+  # 条件に当たらないものを、OK をもらって消すとき
+  workflow_dispatch:
+    inputs:
+      drop:
+        description: 消すブランチ。「名前@先頭の SHA」を空白で区切る
+        required: true
+
+permissions: {}
+
+# 1 つずつ順番に動かす。queue の既定では、待っている片付けが、マージせずに閉じた PR の何もしない実行に置き換えられる
+concurrency:
+  group: branches
+  queue: max
+
+jobs:
+  clean:
+    # フォークからの PR では、書き込みの権限が渡らないので動かさない。その分も次の実行が消す
+    if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.merged && github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      # ブランチを消すため。ブランチへの push もできる権限なので、このジョブにほかのステップを足さない
+      contents: write
+      # 開いている PR が使うブランチを残すため
+      pull-requests: read
+    steps:
+      - uses: silmo-yokohama/dev-guideline/branches@238ccb67f91be7689f296021e8dcaac8c4997869 # v1.0.19
+        with:
+          drop: ${{ inputs.drop }}

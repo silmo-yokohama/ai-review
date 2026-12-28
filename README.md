@@ -5,7 +5,7 @@ SilMo さんの開発リポジトリで共有する AI レビューの仕組み�
 - **AI レビュー:** PR を、GitHub Actions で動く Claude Code の公式の Action が、まとめ役 1 人と観点ごとの担当 5 人でレビューし、反証役が指摘をもう一度確かめる。共通の手順とワークフローはこのリポジトリで一元管理し、リポジトリごとの前提と観点は各リポジトリの `.github/ai-review.md` に書く
 - **開発の共通の決まり:** 役割と決定権、SilMo さんの OK が要る範囲、PR とマージの流れなどは、リポジトリ [silmo-yokohama/dev-guideline](https://github.com/silmo-yokohama/dev-guideline/blob/v1/README.md) にある。AI レビューは、その決まりをコミットで固定した版で読み、まとめ役に全文を渡す。このリポジトリの `rules/` は、移った先を示すだけ
 
-infra（silmo-yokohama/infra）は性質が違うので、どちらも使わず、自分のリポジトリに個別の手順と決まりを持つ。
+infra（silmo-yokohama/infra）は性質が違うので、どちらも使わず、自分のリポジトリに個別の手順と決まりを持つ。マージしたブランチを消す部品だけは、dev-guideline のものを使う。
 
 ## 外から読む方へ
 
@@ -24,6 +24,7 @@ infra（silmo-yokohama/infra）は性質が違うので、どちらも使わず�
 | 省けるかを確かめる action       | [release-check/action.yml](release-check/action.yml)           | release から main への PR で、中身が全部レビュー済みなら AI レビューを省くと決める（[省く条件](#release-から-main-の-pr-で省く条件)）。中身は [scripts/release-check.mjs](scripts/release-check.mjs) |
 | 動かす設定（再利用ワークフロー） | [.github/workflows/review.yml](.github/workflows/review.yml)   | レビューするかどうか、権限、AWS へのログイン、使ってよい道具                                                                               |
 | 版を配るワークフロー             | [.github/workflows/release.yml](.github/workflows/release.yml) | main へのマージで、版のタグを付け、`v1` を進める                                                                                           |
+| 使い終わったブランチを消すワークフロー | [.github/workflows/branches.yml](.github/workflows/branches.yml) | PR をマージすると、そのブランチを消す。中身は dev-guideline の [branches/](https://github.com/silmo-yokohama/dev-guideline/blob/v1/branches/README.md) |
 | 指摘を受けた AI の応え方         | [docs/handling-findings.md](docs/handling-findings.md)         | 妥当かどうかの確かめ方、返信の形、手で流す再レビュー、提案の issue と棚卸し                                                                |
 | 作業する AI の道具               | [tools/](tools/)                                               | PR を出す、指摘に返信して畳む、提案を issue に回す、PR の状態を見る、条件を確かめてマージする（[作業する AI の道具](#作業する-ai-の道具)） |
 | 開発の共通の決まり               | [dev-guideline](https://github.com/silmo-yokohama/dev-guideline/blob/v1/README.md)                               | 役割、OK が要る範囲、流れ、作業する AI、安全、品質、文書、お金。まとめ役に全文を渡す                                                       |
@@ -185,7 +186,8 @@ AWS のログインの入口と役割（`github-actions-claude-code`）、トー
 - issue を読む権限（`issues: read`）は付けていない。公開のリポジトリの issue は、権限がなくても読める。非公開では読めない。読めなかったときの扱いは [review-prompt.md の「2. 読む」](prompt/review-prompt.md#2-読む) にある
 - 判定のスクリプトは、このジョブの GitHub のトークンで、対象の PR と、変わったファイル、コミット、base の一覧を読むだけで、書き込まない
 - 省けるかを確かめるスクリプトは、同じトークンで、release から main への PR と、中の PR、コミット、レビューを読む。書き込むのは、省いた知らせのレビュー 1 つだけ
-- ワークフローのうち、タグを書き換えるのは main への push で動く [.github/workflows/release.yml](.github/workflows/release.yml) だけにする（ほかは `contents: read`）。権限は `contents: write` と、PR を読むための `pull-requests: read`。`contents: write` はブランチへの push もできるが、スクリプトはコードを取り出さず、タグの ref を作る・動かすことだけを書き込みに使う。タグの守り（ルールセット）は設定していないので、push できる人と、`contents: write` を持つワークフローをブランチに足した push からは、タグを動かせる。`.github/` の変更はセキュリティの担当が見る
+- ワークフローのうち、タグを書き換えるのは main への push で動く [.github/workflows/release.yml](.github/workflows/release.yml) だけにする。権限は `contents: write` と、PR を読むための `pull-requests: read`。`contents: write` はブランチへの push もできるが、スクリプトはコードを取り出さず、タグの ref を作る・動かすことだけを書き込みに使う。タグの守り（ルールセット）は設定していないので、push できる人と、`contents: write` を持つワークフローをブランチに足した push からは、タグを動かせる。`.github/` の変更はセキュリティの担当が見る
+- ほかに `contents: write` を渡すのは、PR のマージのあとに動く [.github/workflows/branches.yml](.github/workflows/branches.yml) だけにする。SHA で固定した dev-guideline の部品がブランチを消すためのもので、このリポジトリのファイルは動かさず、タグにも触らない。消すものと戻し方は [部品の説明](https://github.com/silmo-yokohama/dev-guideline/blob/v1/branches/README.md) にある
 - 使ってよい道具は、ファイルを読む道具、結果の `review.json` を書く `Write`、担当を回す `Agent` と `Task`、`gh api`、読むための `git` に、呼び出し口の `extra-allowed-tools` で足した検査のコマンドだけ
 - 検査のコマンドは PR のコードを動かすので、PR のコードからは、このジョブの GitHub のトークン（PR に書き込める）、Claude のトークン、AWS の一時的な鍵（1 時間で切れ、トークンのパラメータを読むことしかできない）が見える。PR を出すのは SilMo さんと作業する AI と Dependabot だけなので、これを受け入れている。フォークから出た PR は AWS へのログインで止まり、検査のコマンドまで進まない
 - PR の中で呼び出し口を書き換えると、その PR のレビューは書き換えた設定で動く。これを止める設定はないので、`.github/` の変更はセキュリティの担当が見る
