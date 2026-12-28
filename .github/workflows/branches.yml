@@ -31,6 +31,6 @@ jobs:
       # 開いている PR が使うブランチを残すため
       pull-requests: read
     steps:
-      - uses: silmo-yokohama/dev-guideline/branches@238ccb67f91be7689f296021e8dcaac8c4997869 # v1.0.19
+      - uses: silmo-yokohama/dev-guideline/branches@49f82d17f608876e754854f8baa5a2f180a65686 # v1.0.20
         with:
           drop: ${{ inputs.drop }}
