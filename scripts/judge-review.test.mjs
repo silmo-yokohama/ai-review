@@ -480,6 +480,35 @@ describe("judge", () => {
       ["汎用"],
     );
   });
+
+  const itemsOf = (files, dependabot) =>
+    judge(rules, files, dependabot).approval.map((hit) => hit.item);
+
+  it("Dependabot の PR でも、except-dependabot のない項目と、一覧の変更は当てる", () => {
+    assert.deepEqual(
+      itemsOf(
+        [{ filename: "supabase/migrations/1.sql" }, { filename: RULES_PATH }],
+        true,
+      ).sort(),
+      ["2. データベースの形", RULES_CHANGE_ITEM].sort(),
+    );
+  });
+
+  it("一覧のファイルを別の名前に動かしても、一覧の変更として当てる", () => {
+    assert.deepEqual(
+      itemsOf(
+        [{ filename: "docs/old-rules.yml", previous_filename: RULES_PATH }],
+        false,
+      ),
+      [RULES_CHANGE_ITEM],
+    );
+  });
+
+  it("Dependabot の PR で package.json の差分を読めないときは、大きい版上げだけを当てる", () => {
+    assert.deepEqual(itemsOf([{ filename: "package.json" }], true), [
+      "1. 仕様と画面（画面を描く部品の大きい版上げ）",
+    ]);
+  });
 });
 
 describe("mergeResults", () => {
