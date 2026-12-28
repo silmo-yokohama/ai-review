@@ -175,7 +175,7 @@ Claude のサブスクのトークンは、GitHub の秘密には置かず、AWS
 AWS のログインの入口と役割（`github-actions-claude-code`）、トークンの置き方と入れ替え方は、infra が持つ（`terraform/foundation/github-actions.tf`、`docs/runbooks/claude-code-oauth-token.md`）。役割はそのパラメータを読むことしかできない。
 
 - PR のイベントで動く実行は、SilMo さんのアカウントのどのリポジトリからでも使える。新しいリポジトリでも、自動のレビューは infra を変えずに動く
-- フォークから出た PR では、GitHub がジョブの書き込みの権限を読むだけに落とし、AWS へのログイン（`id-token: write`）も渡さない。公開のリポジトリに知らない人が PR を出しても、ログインで止まり、Claude のトークンは読めない
+- フォークから出た PR では、GitHub がジョブの書き込みの権限を読むだけに落とし、AWS へのログイン（`id-token: write`）も渡さない。公開のリポジトリに知らない人が PR を出しても、ログインで止まり、Claude のトークンは読めない。非公開のリポジトリでは、Settings の Actions の「Send write tokens to workflows from pull requests」をオンにするとこの守りが外れうるので、オンにしない（役割の条件では、フォークの PR を見分けられない）
 - main のブランチで動く実行（手で流す再レビュー）は、infra の役割の条件にリポジトリの名前が載っているときだけ使える。main で動く実行は、手で流したとき以外（schedule、コメントのイベントなど）も区別できないので、リポジトリを名指しする
 - main 以外のブランチで動く実行からは使えない。ワークフローの if は、そのブランチのワークフローを書き換えれば効かず、守りにならないため
 
