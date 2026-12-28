@@ -31,6 +31,7 @@ jobs:
       # 開いている PR が使うブランチを残すため
       pull-requests: read
     steps:
+      # dev-guideline の版を上げるときは、この SHA と注記を、review.yml のものと一緒に直す（README.md の版の決まり）
       - uses: silmo-yokohama/dev-guideline/branches@49f82d17f608876e754854f8baa5a2f180a65686 # v1.0.20
         with:
           drop: ${{ inputs.drop }}
