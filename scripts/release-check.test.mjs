@@ -201,6 +201,19 @@ describe("release-check: 省く", () => {
     assert.deepEqual(result.posted, []);
   });
 
+  it("前のコミットへの知らせだけなら、今のコミットに残し直す", () => {
+    const repo = repository();
+    const one = repo.on(RELEASE, { "b.txt": "b" });
+    const result = check(repo, [pull(1, one)], {
+      reviews: [
+        { ...review("old"), body: "## AI レビューを省いた\n" },
+      ],
+    });
+    assert.equal(result.skip, true);
+    assert.equal(result.posted.length, 1);
+    assert.equal(result.posted[0].body.commit_id, result.head);
+  });
+
   it("--dry-run なら、省くと決めても知らせを残さない", () => {
     const repo = repository();
     const one = repo.on(RELEASE, { "b.txt": "b" });
@@ -454,11 +467,17 @@ describe("release-check: 省かない", () => {
     assertReviewed(check(repo, [], { head: "--all" }), /形が正しくない/);
     const tree = repo.git("rev-parse", `${RELEASE}^{tree}`);
     let tip = repo.git("rev-parse", RELEASE);
-    for (let i = 0; i <= MAX_COMMITS; i += 1) {
-      tip = repo.git("commit-tree", tree, "-p", tip, "-m", String(i));
-    }
-    repo.git("update-ref", `refs/heads/${RELEASE}`, tip);
-    assertReviewed(check(repo, []), /上限/);
+    const add = () => {
+      tip = repo.git("commit-tree", tree, "-p", tip, "-m", "空");
+      repo.git("update-ref", `refs/heads/${RELEASE}`, tip);
+    };
+    for (let i = 0; i < MAX_COMMITS; i += 1) add();
+    // ちょうど上限なら、1 つずつ確かめる
+    const full = check(repo, []);
+    assertReviewed(full, /squash で入った PR のコミットではない/);
+    assert.equal(full.reasons.length, MAX_COMMITS);
+    add();
+    assertReviewed(check(repo, []), /コミットが \d+ 個あり、確かめる上限の/);
   });
 
   it("途中で失敗したとき、知らせを残せなかったときも、省かない", () => {
