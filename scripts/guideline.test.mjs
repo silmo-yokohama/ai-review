@@ -1,6 +1,6 @@
 // 仕様: README.md#動き方
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
@@ -117,5 +117,21 @@ describe("main", () => {
     assert.equal(code, 1);
     assert.equal(out, "");
     assert.match(err, /dev-guideline）を読めなかった: README\.md がない/);
+  });
+});
+
+describe("dev-guideline の版", () => {
+  it("ワークフローで固定した SHA と版の注記は、どこも同じ", () => {
+    const dir = new URL("../.github/workflows/", import.meta.url);
+    const pins = readdirSync(dir).flatMap((name) =>
+      [
+        ...readFileSync(new URL(name, dir), "utf8").matchAll(
+          /uses: silmo-yokohama\/dev-guideline\/[^@\s]+@(.*)$/gm,
+        ),
+      ].map((match) => match[1]),
+    );
+    assert.ok(pins.length >= 2);
+    assert.deepEqual([...new Set(pins)], [pins[0]]);
+    assert.match(pins[0], /^[0-9a-f]{40} # v\d+\.\d+\.\d+$/);
   });
 });

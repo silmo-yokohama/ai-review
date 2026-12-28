@@ -5,7 +5,7 @@ SilMo さんの開発リポジトリで共有する AI レビューの仕組み�
 - **AI レビュー:** PR を、GitHub Actions で動く Claude Code の公式の Action が、まとめ役 1 人と観点ごとの担当 5 人でレビューし、反証役が指摘をもう一度確かめる。共通の手順とワークフローはこのリポジトリで一元管理し、リポジトリごとの前提と観点は各リポジトリの `.github/ai-review.md` に書く
 - **開発の共通の決まり:** 役割と決定権、SilMo さんの OK が要る範囲、PR とマージの流れなどは、リポジトリ [silmo-yokohama/dev-guideline](https://github.com/silmo-yokohama/dev-guideline/blob/v1/README.md) にある。AI レビューは、その決まりをコミットで固定した版で読み、まとめ役に全文を渡す。このリポジトリの `rules/` は、移った先を示すだけ
 
-infra（silmo-yokohama/infra）は性質が違うので、どちらも使わず、自分のリポジトリに個別の手順と決まりを持つ。
+infra（silmo-yokohama/infra）は性質が違うので、どちらも使わず、自分のリポジトリに個別の手順と決まりを持つ。マージしたブランチを消す部品だけは、dev-guideline のものを使う。
 
 ## 外から読む方へ
 
@@ -24,6 +24,7 @@ infra（silmo-yokohama/infra）は性質が違うので、どちらも使わず�
 | 省けるかを確かめる action       | [release-check/action.yml](release-check/action.yml)           | release から main への PR で、中身が全部レビュー済みなら AI レビューを省くと決める（[省く条件](#release-から-main-の-pr-で省く条件)）。中身は [scripts/release-check.mjs](scripts/release-check.mjs) |
 | 動かす設定（再利用ワークフロー） | [.github/workflows/review.yml](.github/workflows/review.yml)   | レビューするかどうか、権限、AWS へのログイン、使ってよい道具                                                                               |
 | 版を配るワークフロー             | [.github/workflows/release.yml](.github/workflows/release.yml) | main へのマージで、版のタグを付け、`v1` を進める                                                                                           |
+| 使い終わったブランチを消すワークフロー | [.github/workflows/branches.yml](.github/workflows/branches.yml) | PR をマージすると、使い終わったブランチ（マージ済みのものなど。条件は部品の説明にある）を消す。前の残りも一緒に消える。条件に当たらないものは、OK をもらってから手で動かして消す。中身は dev-guideline の [branches/](https://github.com/silmo-yokohama/dev-guideline/blob/v1/branches/README.md) |
 | 指摘を受けた AI の応え方         | [docs/handling-findings.md](docs/handling-findings.md)         | 妥当かどうかの確かめ方、返信の形、手で流す再レビュー、提案の issue と棚卸し                                                                |
 | 作業する AI の道具               | [tools/](tools/)                                               | PR を出す、指摘に返信して畳む、提案を issue に回す、PR の状態を見る、条件を確かめてマージする（[作業する AI の道具](#作業する-ai-の道具)） |
 | 開発の共通の決まり               | [dev-guideline](https://github.com/silmo-yokohama/dev-guideline/blob/v1/README.md)                               | 役割、OK が要る範囲、流れ、作業する AI、安全、品質、文書、お金。まとめ役に全文を渡す                                                       |
@@ -161,7 +162,7 @@ node "$d/tools/pr-status.mjs" --pr 12
 - このリポジトリを変える PR は、[OK が要る範囲](https://github.com/silmo-yokohama/dev-guideline/blob/v1/rules/approval.md#ok-required) のとおり、すべてマージの前に SilMo さんの OK を待つ
 - 開発の共通の決まりは dev-guideline の版で配る。レビューは [review.yml](.github/workflows/review.yml) で固定した SHA の版を、作業する AI と人は dev-guideline の `v1` のタグを読む。dev-guideline を変えるときは次の順に進める
   1. dev-guideline の PR をマージすると、dev-guideline のワークフローが `v1` を進め、動かさない版のタグ（`v1.0.N`）を付ける（[dev-guideline の版の決まり](https://github.com/silmo-yokohama/dev-guideline/blob/v1/README.md#版の決まり)）。ここから 3 までの間は、作業する AI が新しい版を、レビューが前の版を読む（呼び出し口が `@v1` で、このリポジトリの `v1` は 3 のマージまで進まないため。2 の PR のレビューも前の版を読む）
-  2. このリポジトリで、review.yml の SHA と版の注記を直す PR を出す。新しい SHA には、dev-guideline の版のタグ（`v1.0.N`）が付いていることを（`gh api repos/silmo-yokohama/dev-guideline/git/ref/tags/v1.0.N` の指すコミットと比べて）確かめ、注記にその版を書く。公開のリポジトリでは、フォークに push したコミットも同じ `owner/repo@SHA` の形で呼べてしまうため。dev-guideline の差分（review-input の中身を含む）は、このリポジトリの AI レビューでは読めないので、作業する AI が読んで PR の本文に書き、SilMo さんが OK の前に確かめる。review-input の出力の形（見出しの行、見出しの前の区切りの空行・`---`・空行、文書の名前の README.md・INDEX.md・`rules/*.md` の形）と、INDEX.md の分野の見出しの形（`## [分野](rules/文書.md)`）が [scripts/guideline.mjs](scripts/guideline.mjs) の確かめと合うか、全文と手順の大きさが 110,000 バイトに収まるかも確かめる。上限を超える全文は、dev-guideline の `npm run check` もマージの前に止める。全文が上限に近づいたら、全文を環境変数で渡さない作り（dev-guideline の側でファイルにして渡すなど）に変える（[#53](https://github.com/silmo-yokohama/ai-review/issues/53)）
+  2. このリポジトリで、review.yml と [branches.yml](.github/workflows/branches.yml) の SHA と版の注記を直す PR を出す。新しい SHA には、dev-guideline の版のタグ（`v1.0.N`）が付いていることを（`gh api repos/silmo-yokohama/dev-guideline/git/ref/tags/v1.0.N` の指すコミットと比べて）確かめ、注記にその版を書く。公開のリポジトリでは、フォークに push したコミットも同じ `owner/repo@SHA` の形で呼べてしまうため。dev-guideline の差分（review-input の中身を含む）は、このリポジトリの AI レビューでは読めないので、作業する AI が読んで PR の本文に書き、SilMo さんが OK の前に確かめる。review-input の出力の形（見出しの行、見出しの前の区切りの空行・`---`・空行、文書の名前の README.md・INDEX.md・`rules/*.md` の形）と、INDEX.md の分野の見出しの形（`## [分野](rules/文書.md)`）が [scripts/guideline.mjs](scripts/guideline.mjs) の確かめと合うか、全文と手順の大きさが 110,000 バイトに収まるかも確かめる。上限を超える全文は、dev-guideline の `npm run check` もマージの前に止める。全文が上限に近づいたら、全文を環境変数で渡さない作り（dev-guideline の側でファイルにして渡すなど）に変える（[#53](https://github.com/silmo-yokohama/ai-review/issues/53)）
   3. その PR をマージすると、このリポジトリの `v1` が進み、全リポジトリのレビューが新しい版で動く。2 の PR は、版のずれを短くするため、ほかの PR より先に進める
   4. 新しい版を取り込めたかは、3 のマージで `v1` が進んだあと、最初に動いた AI レビューで確かめる。`guideline` ジョブと「レビューの手順を読む」ステップが通り、まとめ役が新しい版の決まり（変わったルールの題など）で判断していれば取り込めている。失敗したときは、上の「前の版へ戻すとき」のとおり SilMo さんが PC から `v1` を前の版のタグのコミットへ戻し、そのあとで SHA を戻す PR か直す PR を出す。取り込めない版のままでは、その PR にもレビューが出ないため
 - **`v2` に移るとき:** `v1` のタグを進め続けるか止めるか、移り終わるまでに OK が要る範囲や安全の決まりをきびしくするときにどう届けるかは、`v2` を作る PR で SilMo さんが決める。決まるまでは `v2` を作らない。そのうえで、次の 2 つを直す。作業する AI とまとめ役が、違う版の決まりで判断しないようにするため
@@ -185,7 +186,8 @@ AWS のログインの入口と役割（`github-actions-claude-code`）、トー
 - issue を読む権限（`issues: read`）は付けていない。公開のリポジトリの issue は、権限がなくても読める。非公開では読めない。読めなかったときの扱いは [review-prompt.md の「2. 読む」](prompt/review-prompt.md#2-読む) にある
 - 判定のスクリプトは、このジョブの GitHub のトークンで、対象の PR と、変わったファイル、コミット、base の一覧を読むだけで、書き込まない
 - 省けるかを確かめるスクリプトは、同じトークンで、release から main への PR と、中の PR、コミット、レビューを読む。書き込むのは、省いた知らせのレビュー 1 つだけ
-- ワークフローのうち、タグを書き換えるのは main への push で動く [.github/workflows/release.yml](.github/workflows/release.yml) だけにする（ほかは `contents: read`）。権限は `contents: write` と、PR を読むための `pull-requests: read`。`contents: write` はブランチへの push もできるが、スクリプトはコードを取り出さず、タグの ref を作る・動かすことだけを書き込みに使う。タグの守り（ルールセット）は設定していないので、push できる人と、`contents: write` を持つワークフローをブランチに足した push からは、タグを動かせる。`.github/` の変更はセキュリティの担当が見る
+- ワークフローのうち、タグを書き換えるのは main への push で動く [.github/workflows/release.yml](.github/workflows/release.yml) だけにする。権限は `contents: write` と、PR を読むための `pull-requests: read`。`contents: write` はブランチへの push もできるが、スクリプトはコードを取り出さず、タグの ref を作る・動かすことだけを書き込みに使う。タグの守り（ルールセット）は設定していないので、push できる人と、`contents: write` を持つワークフローをブランチに足した push からは、タグを動かせる。`.github/` の変更はセキュリティの担当が見る
+- ほかに `contents: write` を渡すのは、PR のマージのあとと、手で動かしたとき（`workflow_dispatch`）に動く [.github/workflows/branches.yml](.github/workflows/branches.yml) だけにする。権限の上では release.yml と同じことができるが、SHA で固定した dev-guideline の部品がブランチを消すことだけに使う。このリポジトリのファイルは動かさない。消すものと戻し方は [部品の説明](https://github.com/silmo-yokohama/dev-guideline/blob/v1/branches/README.md) にある
 - 使ってよい道具は、ファイルを読む道具、結果の `review.json` を書く `Write`、担当を回す `Agent` と `Task`、`gh api`、読むための `git` に、呼び出し口の `extra-allowed-tools` で足した検査のコマンドだけ
 - 検査のコマンドは PR のコードを動かすので、PR のコードからは、このジョブの GitHub のトークン（PR に書き込める）、Claude のトークン、AWS の一時的な鍵（1 時間で切れ、トークンのパラメータを読むことしかできない）が見える。PR を出すのは SilMo さんと作業する AI と Dependabot だけなので、これを受け入れている。フォークから出た PR は AWS へのログインで止まり、検査のコマンドまで進まない
 - PR の中で呼び出し口を書き換えると、その PR のレビューは書き換えた設定で動く。これを止める設定はないので、`.github/` の変更はセキュリティの担当が見る
