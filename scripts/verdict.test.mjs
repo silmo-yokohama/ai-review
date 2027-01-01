@@ -123,12 +123,38 @@ describe("開いている PR に印を付ける", () => {
     assert.equal(github.posts.length, 1);
   });
 
-  it("1 つの PR で失敗しても残りを続け、失敗を返す", () => {
-    const github = fakeGitHub([pull(1), pull(2)], {
+  it("同じコミットを先頭にする PR が何本かあれば、いちばん止まる側の判定を 1 回だけ付ける", () => {
+    for (const [first, second, expected] of [
+      ["マージ可", "マージ不可", "failure"],
+      ["マージ不可", "マージ可", "failure"],
+      ["マージ可", null, "pending"],
+      [null, "マージ不可", "failure"],
+      ["マージ可", "マージ可", "success"],
+    ]) {
+      const reviewsOf = (verdict) => (verdict ? [review(HEAD, verdict)] : []);
+      const github = fakeGitHub([pull(2), pull(1)], {
+        reviews: { 2: reviewsOf(first), 1: reviewsOf(second) },
+      });
+      assert.deepEqual(github.run().set, [{ numbers: [2, 1], state: expected }]);
+      github.run();
+      assert.equal(github.posts.length, 1, `${first} と ${second}`);
+    }
+  });
+
+  it("同じコミットの PR のうち 1 本でも判定を読めなければ、ほかの PR の合格を付けない", () => {
+    const github = fakeGitHub([pull(2), pull(1)], {
       broken: [1],
       reviews: { 2: [review(HEAD, "マージ可")] },
     });
-    assert.deepEqual(github.run(), { failed: [1], set: [{ number: 2, state: "success" }] });
+    assert.deepEqual(github.run(), { failed: [2, 1], set: [] });
+  });
+
+  it("1 つの PR で失敗しても残りを続け、失敗を返す", () => {
+    const github = fakeGitHub([pull(1), pull(2, { sha: OLD })], {
+      broken: [1],
+      reviews: { 2: [review(OLD, "マージ可")] },
+    });
+    assert.deepEqual(github.run(), { failed: [1], set: [{ numbers: [2], state: "success" }] });
   });
 });
 

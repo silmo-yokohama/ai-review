@@ -76,6 +76,9 @@ export function fetchAll(
   );
 }
 
+/** リポジトリの名前（owner/name）の形。API のパスにそのまま入れるので、どの入口でもこれで確かめる */
+export const REPO_NAME = /^[\w.-]+\/[\w.-]+$/;
+
 /**
  * 対象のリポジトリを決める。--repo がなければ、今いるフォルダの git の origin から読む。
  * @param {string | undefined} repo
@@ -83,7 +86,7 @@ export function fetchAll(
  */
 export function resolveRepo(repo, readOrigin = defaultReadOrigin) {
   const value = repo ?? parseOrigin(readOrigin());
-  if (!/^[\w.-]+\/[\w.-]+$/.test(value ?? "")) {
+  if (!REPO_NAME.test(value ?? "")) {
     throw new ToolError(
       "リポジトリが決まらない。--repo owner/name を付けるか、対象のリポジトリのフォルダで動かす",
     );

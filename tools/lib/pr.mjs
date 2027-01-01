@@ -207,6 +207,31 @@ export function latestAiReview(reviews) {
 }
 
 /**
+ * 最新のコミットへの AI レビューで、先へ進めてよいか。マージの道具と、main の守りに付ける印（scripts/verdict.mjs）の両方が、この答えで決める。
+ * 省いた知らせは、release から既定のブランチへの PR でだけ、AI レビューの代わりにする
+ * @param {object} pr
+ * @param {ReturnType<typeof latestAiReview>} review
+ * @returns {"mergeable" | "skipped" | "not-mergeable" | "skip-not-allowed" | "outdated" | "missing"} 進めてよいのは mergeable と skipped だけ
+ */
+export function aiReviewState(pr, review) {
+  if (review === null) {
+    return "missing";
+  }
+  if (review.commitId !== pr.head.sha) {
+    return "outdated";
+  }
+  if (review.skipped) {
+    return isReleasePr(pr) ? "skipped" : "skip-not-allowed";
+  }
+  return review.verdict === MERGEABLE_VERDICT ? "mergeable" : "not-mergeable";
+}
+
+/** AI レビューの状態が、先へ進めてよいものか */
+export function reviewPassed(state) {
+  return state === "mergeable" || state === "skipped";
+}
+
+/**
  * AI レビューの check run の名前。再利用ワークフローなので「呼び出し口のジョブ / review.yml のジョブ」になる。
  * 後ろは .github/workflows/review.yml のジョブの ID と合わせる（テストで突き合わせる）。
  * AI の評価だけを合格の条件にしないため、検査の数に入れない（dev-guideline の QA-01）
@@ -320,8 +345,7 @@ export function evaluate(api, repo, number, { ok, screenLater = false } = {}) {
         : review.okRequired === null
           ? "。AI レビューの OK の行を読めないので要るとした"
           : "";
-  // 省いた知らせは、release から既定のブランチへの PR でだけ、AI レビューの代わりにする
-  const skipAllowed = review?.skipped === true && isReleasePr(pr);
+  const reviewState = aiReviewState(pr, review);
   // AI レビューの書き手は名前でしか見分けられず、PR がワークフローを足したり変えたりすれば同じ名前で出せる。
   // そういう PR は、AI レビューが何と言っても要るとする
   // PR のコミットは 1 回だけ読み、ワークフローの守りとマージのコミットの本文の両方に使う
@@ -380,20 +404,18 @@ export function evaluate(api, repo, number, { ok, screenLater = false } = {}) {
     },
     {
       name: "最新のコミットに対する AI レビューがあり、結果が「マージ可」（release から main の PR は、省いた知らせでもよい）",
-      met:
-        review !== null &&
-        review.commitId === head &&
-        (review.verdict === MERGEABLE_VERDICT || skipAllowed),
-      detail:
-        review === null
-          ? "AI レビューがない"
-          : review.commitId !== head
-            ? `最新の AI レビューは ${review.commitId.slice(0, 7)} へのもので、先頭は ${head.slice(0, 7)}`
-            : review.skipped
-              ? skipAllowed
-                ? `中身がレビュー済みの PR だけなので省いた（${review.url}）`
-                : "省いた知らせがあるが、release から既定のブランチへの PR ではない"
-              : `結果は「${review.verdict}」`,
+      met: reviewPassed(reviewState),
+      detail: {
+        missing: () => "AI レビューがない",
+        outdated: () =>
+          `最新の AI レビューは ${review.commitId.slice(0, 7)} へのもので、先頭は ${head.slice(0, 7)}`,
+        skipped: () =>
+          `中身がレビュー済みの PR だけなので省いた（${review.url}）`,
+        "skip-not-allowed": () =>
+          "省いた知らせがあるが、release から既定のブランチへの PR ではない",
+        mergeable: () => `結果は「${review.verdict}」`,
+        "not-mergeable": () => `結果は「${review.verdict}」`,
+      }[reviewState](),
     },
     {
       name: "「受け入れる警告」は SilMo さんが受け入れてよいと言っている",

@@ -8,37 +8,53 @@
 
 import { appendFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
-import { fetchAll, ghApi, ToolError } from "../tools/lib/github.mjs";
 import {
-  isReleasePr,
+  fetchAll,
+  ghApi,
+  PER_PAGE,
+  REPO_NAME,
+  ToolError,
+} from "../tools/lib/github.mjs";
+import {
+  aiReviewState,
   latestAiReview,
-  MERGEABLE_VERDICT,
   REVIEW_AUTHOR,
 } from "../tools/lib/pr.mjs";
 
 // main の守りの必須の検査の名前。呼び出し口のジョブ（review）と、review.yml のジョブ（review）から、GitHub がこう付ける
 export const CONTEXT = "review / review";
 
+// AI レビューの状態ごとの印。進めてよい状態だけを合格にし、ほかはすべて止まる側に倒す
+const PENDING = {
+  state: "pending",
+  description: "最新のコミットへの AI レビューがまだない",
+};
+const STATUS = {
+  mergeable: { state: "success", description: "AI レビューの結果はマージ可" },
+  skipped: {
+    state: "success",
+    description: "中身がレビュー済みなので省いた",
+  },
+  "not-mergeable": {
+    state: "failure",
+    description: "AI レビューの結果がマージ可ではない",
+  },
+  "skip-not-allowed": {
+    state: "failure",
+    description: "AI レビューを省ける PR ではない",
+  },
+  outdated: PENDING,
+  missing: PENDING,
+};
+// 止まる側から順に並べる
+const STRICTEST_FIRST = ["failure", "pending", "success"];
+
 /**
- * PR の最新のコミットに付ける印を決める。「マージ可」と読めたときだけ合格にし、ほかはすべて止まる側に倒す。
+ * PR の最新のコミットに付ける印を決める。
  * @returns {{state: "success" | "failure" | "pending", description: string}}
  */
 export function statusOf(pr, reviews) {
-  const review = latestAiReview(reviews);
-  if (review === null || review.commitId !== pr.head.sha) {
-    return {
-      state: "pending",
-      description: "最新のコミットへの AI レビューがまだない",
-    };
-  }
-  if (review.skipped) {
-    return isReleasePr(pr)
-      ? { state: "success", description: "中身がレビュー済みなので省いた" }
-      : { state: "failure", description: "AI レビューを省ける PR ではない" };
-  }
-  return review.verdict === MERGEABLE_VERDICT
-    ? { state: "success", description: "AI レビューの結果はマージ可" }
-    : { state: "failure", description: "AI レビューの結果がマージ可ではない" };
+  return STATUS[aiReviewState(pr, latestAiReview(reviews))];
 }
 
 /** 今付いている印と同じか。GitHub Actions が付けたものだけを見る（必須の検査は出どころも見るため） */
@@ -52,42 +68,57 @@ function alreadySet(statuses, next) {
 }
 
 /**
- * 開いている PR の印を全部そろえる。1 つの PR で失敗しても、残りを続ける
+ * 開いている PR の印を全部そろえる。1 つのコミットで失敗しても、残りを続ける。
+ * 印は PR ではなくコミットに付く。同じコミットを先頭にする PR が何本かあれば、いちばん止まる側の判定を 1 回だけ付ける
  * @param {string} repo
  * @param {{api?: Function, write?: Function}} [deps]
- * @returns {{failed: number[], set: {number: number, state: string}[]}}
+ * @returns {{failed: number[], set: {numbers: number[], state: string}[]}}
  */
 export function syncVerdicts(repo, { api = ghApi, write = report } = {}) {
-  if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) {
+  if (!REPO_NAME.test(repo)) {
     throw new ToolError("リポジトリの形が正しくない");
   }
-  const result = { failed: [], set: [] };
+  const byCommit = new Map();
   for (const pr of fetchAll(api, `repos/${repo}/pulls?state=open`)) {
+    byCommit.set(pr.head.sha, [...(byCommit.get(pr.head.sha) ?? []), pr]);
+  }
+  const result = { failed: [], set: [] };
+  for (const [sha, prs] of byCommit) {
+    const numbers = prs.map((pr) => pr.number);
+    const names = numbers.map((number) => `#${number}`).join("、");
     try {
-      const next = statusOf(
-        pr,
-        fetchAll(api, `repos/${repo}/pulls/${pr.number}/reviews`),
-      );
+      const { pr, next } = strictest(api, repo, prs);
       // 新しい順に返るので、同じ名前のうち先頭が、今効いている印
       const statuses = api(
         "GET",
-        `repos/${repo}/commits/${pr.head.sha}/statuses?per_page=100`,
+        `repos/${repo}/commits/${sha}/statuses?per_page=${PER_PAGE}`,
       );
       if (!alreadySet(statuses, next)) {
-        api("POST", `repos/${repo}/statuses/${pr.head.sha}`, {
+        api("POST", `repos/${repo}/statuses/${sha}`, {
           ...next,
           context: CONTEXT,
           target_url: pr.html_url,
         });
-        result.set.push({ number: pr.number, state: next.state });
+        result.set.push({ numbers, state: next.state });
       }
-      write(`- #${pr.number}: ${next.state}（${next.description}）\n`);
+      write(`- ${names}: ${next.state}（${next.description}）\n`);
     } catch (error) {
-      result.failed.push(pr.number);
-      write(`- #${pr.number}: 印を付けられなかった: ${error.message}\n`);
+      result.failed.push(...numbers);
+      write(`- ${names}: 印を付けられなかった: ${error.message}\n`);
     }
   }
   return result;
+}
+
+/** 同じコミットを先頭にする PR から、いちばん止まる側の判定を選ぶ */
+function strictest(api, repo, prs) {
+  const all = prs.map((pr) => ({
+    pr,
+    next: statusOf(pr, fetchAll(api, `repos/${repo}/pulls/${pr.number}/reviews`)),
+  }));
+  return STRICTEST_FIRST.map((state) =>
+    all.find(({ next }) => next.state === state),
+  ).find(Boolean);
 }
 
 function report(text) {
