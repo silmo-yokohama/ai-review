@@ -19,32 +19,21 @@ import {
   aiReviewState,
   latestAiReview,
   REVIEW_AUTHOR,
+  REVIEW_OUTCOME,
 } from "../tools/lib/pr.mjs";
 
 // main の守りの必須の検査の名前。呼び出し口のジョブ（review）と、review.yml のジョブ（review）から、GitHub がこう付ける
 export const CONTEXT = "review / review";
 
-// AI レビューの状態ごとの印。進めてよい状態だけを合格にし、ほかはすべて止まる側に倒す
-const PENDING = {
-  state: "pending",
-  description: "最新のコミットへの AI レビューがまだない",
-};
-const STATUS = {
-  mergeable: { state: "success", description: "AI レビューの結果はマージ可" },
-  skipped: {
-    state: "success",
-    description: "中身がレビュー済みなので省いた",
-  },
-  "not-mergeable": {
-    state: "failure",
-    description: "AI レビューの結果がマージ可ではない",
-  },
-  "skip-not-allowed": {
-    state: "failure",
-    description: "AI レビューを省ける PR ではない",
-  },
-  outdated: PENDING,
-  missing: PENDING,
+// 印に添える説明。GitHub の上限は 140 文字
+const NOT_REVIEWED = "最新のコミットへの AI レビューがまだない";
+export const DESCRIPTION = {
+  mergeable: "AI レビューの結果はマージ可",
+  skipped: "中身がレビュー済みなので省いた",
+  "not-mergeable": "AI レビューの結果がマージ可ではない",
+  "skip-not-allowed": "AI レビューを省ける PR ではない",
+  outdated: NOT_REVIEWED,
+  missing: NOT_REVIEWED,
 };
 // 止まる側から順に並べる
 const STRICTEST_FIRST = ["failure", "pending", "success"];
@@ -54,7 +43,8 @@ const STRICTEST_FIRST = ["failure", "pending", "success"];
  * @returns {{state: "success" | "failure" | "pending", description: string}}
  */
 export function statusOf(pr, reviews) {
-  return STATUS[aiReviewState(pr, latestAiReview(reviews))];
+  const review = aiReviewState(pr, latestAiReview(reviews));
+  return { state: REVIEW_OUTCOME[review], description: DESCRIPTION[review] };
 }
 
 /** 今付いている印と同じか。GitHub Actions が付けたものだけを見る（必須の検査は出どころも見るため） */

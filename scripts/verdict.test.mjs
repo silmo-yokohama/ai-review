@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { ToolError } from "../tools/lib/github.mjs";
-import { AI_REVIEW_RUN } from "../tools/lib/pr.mjs";
-import { CONTEXT, statusOf, syncVerdicts } from "./verdict.mjs";
+import { AI_REVIEW_RUN, REVIEW_OUTCOME } from "../tools/lib/pr.mjs";
+import { CONTEXT, DESCRIPTION, statusOf, syncVerdicts } from "./verdict.mjs";
 
 const BOT = { login: "github-actions[bot]", type: "Bot" };
 const OLD = "0000000aaaa";
@@ -59,11 +59,11 @@ describe("AI レビューの判定から印を決める", () => {
     assert.equal(stateOf(notice), "failure");
   });
 
-  it("説明は、GitHub の上限（140 文字）に収まる", () => {
-    for (const reviews of [[], [review(HEAD, "マージ可")], [review(HEAD, "マージ不可")], [review(HEAD, "", skipped)]]) {
-      for (const ref of ["feat/x", "release/v2"]) {
-        assert.ok(statusOf(pull(1, { ref }), reviews).description.length <= 140);
-      }
+  it("どの状態にも、合否と、GitHub の上限（140 文字）に収まる説明がある", () => {
+    assert.deepEqual(Object.keys(DESCRIPTION).sort(), Object.keys(REVIEW_OUTCOME).sort());
+    for (const [state, text] of Object.entries(DESCRIPTION)) {
+      assert.ok(text.length > 0 && text.length <= 140, state);
+      assert.ok(["success", "failure", "pending"].includes(REVIEW_OUTCOME[state]), state);
     }
   });
 });

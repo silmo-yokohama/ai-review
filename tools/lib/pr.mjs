@@ -211,7 +211,7 @@ export function latestAiReview(reviews) {
  * 省いた知らせは、release から既定のブランチへの PR でだけ、AI レビューの代わりにする
  * @param {object} pr
  * @param {ReturnType<typeof latestAiReview>} review
- * @returns {"mergeable" | "skipped" | "not-mergeable" | "skip-not-allowed" | "outdated" | "missing"} 進めてよいのは mergeable と skipped だけ
+ * @returns {"mergeable" | "skipped" | "not-mergeable" | "skip-not-allowed" | "outdated" | "missing"} 合否は REVIEW_OUTCOME
  */
 export function aiReviewState(pr, review) {
   if (review === null) {
@@ -226,10 +226,15 @@ export function aiReviewState(pr, review) {
   return review.verdict === MERGEABLE_VERDICT ? "mergeable" : "not-mergeable";
 }
 
-/** AI レビューの状態が、先へ進めてよいものか */
-export function reviewPassed(state) {
-  return state === "mergeable" || state === "skipped";
-}
+/** AI レビューの状態（aiReviewState の答え）ごとの合否。進めてよいのは success だけ。main の守りに付ける印も、この表で決める */
+export const REVIEW_OUTCOME = {
+  mergeable: "success",
+  skipped: "success",
+  "not-mergeable": "failure",
+  "skip-not-allowed": "failure",
+  outdated: "pending",
+  missing: "pending",
+};
 
 /**
  * AI レビューの check run の名前。再利用ワークフローなので「呼び出し口のジョブ / review.yml のジョブ」になる。
@@ -404,7 +409,7 @@ export function evaluate(api, repo, number, { ok, screenLater = false } = {}) {
     },
     {
       name: "最新のコミットに対する AI レビューがあり、結果が「マージ可」（release から main の PR は、省いた知らせでもよい）",
-      met: reviewPassed(reviewState),
+      met: REVIEW_OUTCOME[reviewState] === "success",
       detail: {
         missing: () => "AI レビューがない",
         outdated: () =>
