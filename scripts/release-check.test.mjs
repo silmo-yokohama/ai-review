@@ -480,6 +480,21 @@ describe("release-check: 省かない", () => {
     assertReviewed(check(repo, []), /コミットが \d+ 個あり、確かめる上限の/);
   });
 
+  it("リポジトリの形が違えば、GitHub を読まない", () => {
+    for (const name of ["", "o", "o/r/../x", "o/r?x=1"]) {
+      let calls = 0;
+      const result = main([name, String(PR), "a".repeat(40)], {
+        api: () => (calls += 1),
+        write: () => {},
+        output: () => {},
+        summary: () => {},
+      });
+      assert.equal(result.skip, false);
+      assert.match(result.reasons.join("\n"), /リポジトリの形が正しくない/);
+      assert.equal(calls, 0, name);
+    }
+  });
+
   it("途中で失敗したとき、知らせを残せなかったときも、省かない", () => {
     const repo = repository();
     const one = repo.on(RELEASE, { "b.txt": "b" });

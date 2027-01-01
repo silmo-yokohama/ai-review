@@ -13,7 +13,7 @@
 import { execFileSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
-import { fetchAll, ghApi } from "../tools/lib/github.mjs";
+import { fetchAll, ghApi, REPO_NAME } from "../tools/lib/github.mjs";
 import {
   changedWorkflows,
   hasAiReview,
@@ -319,6 +319,9 @@ export function skipNotice({ head, prs, merges, okReasons }) {
  * @returns {{skip: boolean, reasons: string[], notice?: string, noticed?: boolean}} noticed は、同じコミットに知らせがもうあるか
  */
 export function decide({ api, git, repo, number, head, judge }) {
+  if (!REPO_NAME.test(repo)) {
+    return { skip: false, reasons: ["リポジトリの形が正しくない"] };
+  }
   if (!SHA.test(head)) {
     return { skip: false, reasons: ["head のコミットの形が正しくない"] };
   }

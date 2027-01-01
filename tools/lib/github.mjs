@@ -76,7 +76,7 @@ export function fetchAll(
   );
 }
 
-/** リポジトリの名前（owner/name）の形。API のパスにそのまま入れるので、どの入口でもこれで確かめる */
+/** リポジトリの名前（owner/name）の形。API のパスにそのまま入れるので、受け取った入口（scripts/ と resolveRepo）でこれで確かめる */
 export const REPO_NAME = /^[\w.-]+\/[\w.-]+$/;
 
 /**
