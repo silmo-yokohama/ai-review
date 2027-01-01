@@ -207,6 +207,36 @@ export function latestAiReview(reviews) {
 }
 
 /**
+ * 最新のコミットへの AI レビューで、先へ進めてよいか。マージの道具と、main の守りに付ける印（scripts/verdict.mjs）の両方が、この答えで決める。
+ * 省いた知らせは、release から既定のブランチへの PR でだけ、AI レビューの代わりにする
+ * @param {object} pr
+ * @param {ReturnType<typeof latestAiReview>} review
+ * @returns {"mergeable" | "skipped" | "not-mergeable" | "skip-not-allowed" | "outdated" | "missing"} 合否は REVIEW_OUTCOME
+ */
+export function aiReviewState(pr, review) {
+  if (review === null) {
+    return "missing";
+  }
+  if (review.commitId !== pr.head.sha) {
+    return "outdated";
+  }
+  if (review.skipped) {
+    return isReleasePr(pr) ? "skipped" : "skip-not-allowed";
+  }
+  return review.verdict === MERGEABLE_VERDICT ? "mergeable" : "not-mergeable";
+}
+
+/** AI レビューの状態（aiReviewState の答え）ごとの合否。進めてよいのは success だけ。main の守りに付ける印も、この表で決める */
+export const REVIEW_OUTCOME = {
+  mergeable: "success",
+  skipped: "success",
+  "not-mergeable": "failure",
+  "skip-not-allowed": "failure",
+  outdated: "pending",
+  missing: "pending",
+};
+
+/**
  * AI レビューの check run の名前。再利用ワークフローなので「呼び出し口のジョブ / review.yml のジョブ」になる。
  * 後ろは .github/workflows/review.yml のジョブの ID と合わせる（テストで突き合わせる）。
  * AI の評価だけを合格の条件にしないため、検査の数に入れない（dev-guideline の QA-01）
@@ -215,7 +245,7 @@ export const AI_REVIEW_RUN = / \/ (guideline|review)$/;
 
 /**
  * コミットの自動の検査をまとめる。待っているもの、落ちたものの名前を返す。
- * total は、AI レビューのほかに回った検査の数。飛ばされたものは数えない。0 なら合格にしない
+ * total は、AI レビュー（check run と、scripts/verdict.mjs が付ける印）のほかに回った検査の数。飛ばされたものは数えない。0 なら合格にしない
  * @returns {{passed: boolean, pending: string[], failed: string[], total: number}}
  */
 export function summarizeChecks(checkRuns, combinedStatus) {
@@ -238,7 +268,10 @@ export function summarizeChecks(checkRuns, combinedStatus) {
   const total =
     checkRuns.filter(
       (run) => !AI_REVIEW_RUN.test(run.name) && run.conclusion !== "skipped",
-    ).length + (combinedStatus?.statuses ?? []).length;
+    ).length +
+    (combinedStatus?.statuses ?? []).filter(
+      (status) => !AI_REVIEW_RUN.test(status.context),
+    ).length;
   return {
     passed: pending.length === 0 && failed.length === 0 && total > 0,
     pending,
@@ -317,8 +350,7 @@ export function evaluate(api, repo, number, { ok, screenLater = false } = {}) {
         : review.okRequired === null
           ? "。AI レビューの OK の行を読めないので要るとした"
           : "";
-  // 省いた知らせは、release から既定のブランチへの PR でだけ、AI レビューの代わりにする
-  const skipAllowed = review?.skipped === true && isReleasePr(pr);
+  const reviewState = aiReviewState(pr, review);
   // AI レビューの書き手は名前でしか見分けられず、PR がワークフローを足したり変えたりすれば同じ名前で出せる。
   // そういう PR は、AI レビューが何と言っても要るとする
   // PR のコミットは 1 回だけ読み、ワークフローの守りとマージのコミットの本文の両方に使う
@@ -377,20 +409,18 @@ export function evaluate(api, repo, number, { ok, screenLater = false } = {}) {
     },
     {
       name: "最新のコミットに対する AI レビューがあり、結果が「マージ可」（release から main の PR は、省いた知らせでもよい）",
-      met:
-        review !== null &&
-        review.commitId === head &&
-        (review.verdict === MERGEABLE_VERDICT || skipAllowed),
-      detail:
-        review === null
-          ? "AI レビューがない"
-          : review.commitId !== head
-            ? `最新の AI レビューは ${review.commitId.slice(0, 7)} へのもので、先頭は ${head.slice(0, 7)}`
-            : review.skipped
-              ? skipAllowed
-                ? `中身がレビュー済みの PR だけなので省いた（${review.url}）`
-                : "省いた知らせがあるが、release から既定のブランチへの PR ではない"
-              : `結果は「${review.verdict}」`,
+      met: REVIEW_OUTCOME[reviewState] === "success",
+      detail: {
+        missing: () => "AI レビューがない",
+        outdated: () =>
+          `最新の AI レビューは ${review.commitId.slice(0, 7)} へのもので、先頭は ${head.slice(0, 7)}`,
+        skipped: () =>
+          `中身がレビュー済みの PR だけなので省いた（${review.url}）`,
+        "skip-not-allowed": () =>
+          "省いた知らせがあるが、release から既定のブランチへの PR ではない",
+        mergeable: () => `結果は「${review.verdict}」`,
+        "not-mergeable": () => `結果は「${review.verdict}」`,
+      }[reviewState](),
     },
     {
       name: "「受け入れる警告」は SilMo さんが受け入れてよいと言っている",

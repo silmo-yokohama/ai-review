@@ -13,6 +13,7 @@ import {
   parseYamlSubset,
   YamlSubsetError,
 } from "./lib/yaml-subset.mjs";
+import { REPO_NAME } from "../tools/lib/github.mjs";
 
 export const RULES_PATH = ".github/ai-review-rules.yml";
 
@@ -756,7 +757,7 @@ function readRules(api, base, ref, label) {
  * @returns {{result: object, sources: string[], skipped: string[]}} 判定の結果、当てた一覧がどこのものか、使えなかった一覧
  */
 export function judgePr(repository, prNumber, { api = ghApi } = {}) {
-  if (!/^[\w.-]+\/[\w.-]+$/.test(repository) || !/^\d+$/.test(prNumber)) {
+  if (!REPO_NAME.test(repository) || !/^\d+$/.test(prNumber)) {
     throw new JudgeError("リポジトリか PR の番号の形が正しくない");
   }
   const base = `repos/${repository}`;

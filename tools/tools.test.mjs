@@ -364,6 +364,19 @@ describe("lib/pr", () => {
     assert.equal(failed.passed, false);
   });
 
+  it("AI レビューの判定の印は、検査の数に入れないが、待ちと不合格なら止める", () => {
+    const mark = (state) => ({
+      statuses: [{ context: "review / review", state }],
+    });
+    const only = summarizeChecks([], mark("success"));
+    assert.equal(only.total, 0);
+    assert.equal(only.passed, false);
+    const check = { name: "check", status: "completed", conclusion: "success" };
+    assert.equal(summarizeChecks([check], mark("success")).passed, true);
+    assert.equal(summarizeChecks([check], mark("failure")).passed, false);
+    assert.equal(summarizeChecks([check], mark("pending")).passed, false);
+  });
+
   it("AI レビューのほかの検査が全部飛ばされていたら、合格にしない", () => {
     const run = (name, conclusion) => ({
       name,

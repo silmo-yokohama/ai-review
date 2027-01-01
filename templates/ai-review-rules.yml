@@ -14,7 +14,7 @@ approval:
     # 部品の版上げは、Dependabot の PR なら OK が要らないので当てない。画面を描く部品の大きい版上げは、上の major-bump で当てる
     except-dependabot: true
   - item: APV-04 部品と参照先（AI レビューの呼び出し先）、APV-06 AI の裁量を広げる変更（AI レビューへの案内）
-    paths: [.github/workflows/ai-review.yml, .github/ai-review.md]
+    paths: [.github/workflows/ai-review.yml, .github/workflows/ai-review-verdict.yml, .github/ai-review.md]
   - item: APV-05 安全を弱める変更（CI の設定と検査の決まり）
     paths: [.github/workflows/, .gitleaks.toml, eslint.config.mjs]
     # Dependabot の Actions の版上げは OK が要らないので当てない。AI レビューの呼び出し先は、上の項目で当てる

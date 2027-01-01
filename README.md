@@ -22,6 +22,7 @@ infra（silmo-yokohama/infra）は性質が違うので、どちらも使わず�
 | 手順を渡す action                | [prompt/action.yml](prompt/action.yml)                         | 共通の手順に、対象のリポジトリ、PR の番号、機械の判定、開発の共通の決まり（INDEX と `rules/approval.md`）を添え、全文をファイルに置く                                                           |
 | 判定のスクリプト                 | [scripts/judge-review.mjs](scripts/judge-review.mjs)           | 担当と OK の一覧から、OK が要るかと回す担当を決める（[担当と OK の一覧](#担当と-ok-の一覧)）                                               |
 | 省けるかを確かめる action       | [release-check/action.yml](release-check/action.yml)           | release から main への PR で、中身が全部レビュー済みなら AI レビューを省くと決める（[省く条件](#release-から-main-の-pr-で省く条件)）。中身は [scripts/release-check.mjs](scripts/release-check.mjs) |
+| 判定を伝える action | [verdict/action.yml](verdict/action.yml) | AI レビューの判定を、PR の最新のコミットに合否の印で付ける（[判定を main の守りに伝える](#判定を-main-の守りに伝える)）。中身は [scripts/verdict.mjs](scripts/verdict.mjs) |
 | 動かす設定（再利用ワークフロー） | [.github/workflows/review.yml](.github/workflows/review.yml)   | レビューするかどうか、権限、AWS へのログイン、使ってよい道具                                                                               |
 | 版を配るワークフロー             | [.github/workflows/release.yml](.github/workflows/release.yml) | main へのマージで、版のタグを付け、`v1` を進める                                                                                           |
 | 使い終わったブランチを消すワークフロー | [.github/workflows/branches.yml](.github/workflows/branches.yml) | PR をマージすると、使い終わったブランチ（マージ済みのものなど。条件は部品の説明にある）を消す。前の残りも一緒に消える。条件に当たらないものは、OK をもらってから手で動かして消す。中身は dev-guideline の [branches/](https://github.com/silmo-yokohama/dev-guideline/blob/v1/branches/README.md) |
@@ -29,11 +30,12 @@ infra（silmo-yokohama/infra）は性質が違うので、どちらも使わず�
 | 作業する AI の道具               | [tools/](tools/)                                               | PR を出す、指摘に返信して畳む、提案を issue に回す、PR の状態を見る、条件を確かめてマージする（[作業する AI の道具](#作業する-ai-の道具)） |
 | 開発の共通の決まり               | [dev-guideline](https://github.com/silmo-yokohama/dev-guideline/blob/v1/README.md)                               | 役割、OK が要る範囲、流れ、作業する AI、安全、品質、文書、お金。まとめ役に全文を渡す                                                       |
 | 呼び出し口のひな形               | [templates/ai-review.yml](templates/ai-review.yml)             | 各リポジトリの `.github/workflows/ai-review.yml`                                                                                           |
+| 判定を伝えるワークフローのひな形 | [templates/ai-review-verdict.yml](templates/ai-review-verdict.yml) | 各リポジトリの `.github/workflows/ai-review-verdict.yml`。main の守りを置いたリポジトリだけ |
 | 担当と OK の一覧のひな形         | [templates/ai-review-rules.yml](templates/ai-review-rules.yml) | 各リポジトリの `.github/ai-review-rules.yml`                                                                                               |
 | リポジトリだけの部分のひな形     | [templates/ai-review.md](templates/ai-review.md)               | 各リポジトリの `.github/ai-review.md`                                                                                                      |
 | 決定記録                         | [docs/decisions/](docs/decisions/README.md)                    | なぜこの形にしたか                                                                                                                         |
 
-各リポジトリに置くのは、呼び出し口の `.github/workflows/ai-review.yml`、担当と OK の一覧の `.github/ai-review-rules.yml`、`.github/ai-review.md`（先に読む文書、リポジトリだけの観点、検査のコマンド）だけ。レビューの前提を書いた文書など、`.github/ai-review.md` が指す文書は、そのリポジトリに置く。
+各リポジトリに置くのは、呼び出し口の `.github/workflows/ai-review.yml`、担当と OK の一覧の `.github/ai-review-rules.yml`、`.github/ai-review.md`（先に読む文書、リポジトリだけの観点、検査のコマンド）と、main の守りを置いたリポジトリの `.github/workflows/ai-review-verdict.yml` だけ。レビューの前提を書いた文書など、`.github/ai-review.md` が指す文書は、そのリポジトリに置く。
 
 ## 動き方
 
@@ -71,6 +73,25 @@ release へ直接入れたコミット、ぶつかりを直した取り込み、
 - **自動の検査は省かない:** 省くのは AI レビューだけ。CI は今までどおり動き、マージの道具も合格を確かめる
 - **check run は飛ばさない:** 省けるかは `review` ジョブの中で決める。ジョブごと飛ばすと check run が skipped になり、このジョブを必須の検査にしているリポジトリで、確かめないまま通ってしまうため
 - **省かずにレビューしたいとき:** 手で流せるリポジトリなら、手で流す。手で流したときは省かない
+
+## 判定を main の守りに伝える
+
+AI レビューの `review` ジョブは、動き終われば、判定が「マージ不可」でも成功で終わる。Dependabot の作り直しなどで飛ばされたときも、GitHub は必須の検査を合格と同じに扱う。そのままでは、main の守りで `review / review` を必須にしても、どちらも止まらない。
+
+そこで、各リポジトリの `.github/workflows/ai-review-verdict.yml`（[ひな形](templates/ai-review-verdict.yml)）が、AI レビューが始まったときと終わったときに [scripts/verdict.mjs](scripts/verdict.mjs) を動かし、開いている PR の最新のコミットに、同じ名前 `review / review` の印（commit status）を付ける。同じ名前の check run と印が両方あるとき、GitHub は [両方の合格を求める](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks) ので、main の守りの設定は変えなくてよい。
+
+| 最新のコミットへの AI レビュー                                        | 印                 |
+| --------------------------------------------------------------------- | ------------------ |
+| 「マージ可」。release から main の PR では、省いた知らせでもよい      | 合格（success）    |
+| 「マージ不可」「レビューできなかった」など、「マージ可」と読めないもの | 不合格（failure）  |
+| まだない、前のコミットへのものしかない                                | 待ち（pending）    |
+
+- **効くのは main の守りがあるリポジトリだけ:** 守りがなければ、印は付いても止まらない。作業する AI は、今までどおり `merge-pr.mjs` で条件を確かめてからマージする
+- **PR からは変えられない:** ワークフローは既定のブランチのもので動き、PR のコードは取り出さない。AI レビューの見分け方の弱さ（[作業する AI の道具](#作業する-ai-の道具) の「AI レビューの見分け方」）と、PR に足したワークフローが同じ名前の印を付けられることは残る。ワークフローに触れる PR は OK が要る
+- **止まらない間がある:** push から印が付くまでの数十秒は、印がない。その間に check run が飛ばされると、GitHub の上では通る。`merge-pr.mjs` は最新のコミットへのレビューを自分で見るので、ここでも止まる
+- **レビューのあとすぐマージできないとき:** 印は、レビューが出てから数十秒遅れて付く。`merge-pr.mjs` が「待ち」か「不合格」に `review / review` を挙げ、AI レビューの条件は合っているときは、少し待ってからもう一度流す
+- **印はコミットに 1 つ:** 同じコミットを先頭にする PR が何本かあれば、いちばん止まる側の判定を付ける
+- **SilMo さんの OK は見ない:** OK が要る PR かどうかは、この印では止めない
 
 ## 担当と OK の一覧
 
@@ -188,6 +209,7 @@ AWS のログインの入口と役割（`github-actions-claude-code`）、トー
 - 省けるかを確かめるスクリプトは、同じトークンで、release から main への PR と、中の PR、コミット、レビューを読む。書き込むのは、省いた知らせのレビュー 1 つだけ
 - ワークフローのうち、タグを書き換えるのは main への push で動く [.github/workflows/release.yml](.github/workflows/release.yml) だけにする。権限は `contents: write` と、PR を読むための `pull-requests: read`。`contents: write` はブランチへの push もできるが、スクリプトはコードを取り出さず、タグの ref を作る・動かすことだけを書き込みに使う。タグの守り（ルールセット）は設定していないので、push できる人と、`contents: write` を持つワークフローをブランチに足した push からは、タグを動かせる。`.github/` の変更はセキュリティの担当が見る
 - ほかに `contents: write` を渡すのは、PR のマージのあとと、手で動かしたとき（`workflow_dispatch`）に動く [.github/workflows/branches.yml](.github/workflows/branches.yml) だけにする。権限の上では release.yml と同じことができるが、SHA で固定した dev-guideline の部品がブランチを消すことだけに使う。このリポジトリのファイルは動かさない。消すものと戻し方は [部品の説明](https://github.com/silmo-yokohama/dev-guideline/blob/v1/branches/README.md) にある
+- 判定を伝えるスクリプトは、各リポジトリの `ai-review-verdict.yml` のトークンで、開いている PR とそのレビューを読む。書き込むのは、コミットの印（`statuses: write`）だけ。AI は動かさない
 - 使ってよい道具は、ファイルを読む道具、結果の `review.json` を書く `Write`、担当を回す `Agent` と `Task`、`gh api`、読むための `git` に、呼び出し口の `extra-allowed-tools` で足した検査のコマンドだけ
 - 検査のコマンドは PR のコードを動かすので、PR のコードからは、このジョブの GitHub のトークン（PR に書き込める）、Claude のトークン、AWS の一時的な鍵（1 時間で切れ、トークンのパラメータを読むことしかできない）が見える。PR を出すのは SilMo さんと作業する AI と Dependabot だけなので、これを受け入れている。フォークから出た PR は AWS へのログインで止まり、検査のコマンドまで進まない
 - PR の中で呼び出し口を書き換えると、その PR のレビューは書き換えた設定で動く。これを止める設定はないので、`.github/` の変更はセキュリティの担当が見る
@@ -197,10 +219,11 @@ AWS のログインの入口と役割（`github-actions-claude-code`）、トー
 1. [templates/ai-review.yml](templates/ai-review.yml) を `.github/workflows/ai-review.yml` に写し、`label` と `extra-allowed-tools` を決める
 2. [templates/ai-review.md](templates/ai-review.md) を `.github/ai-review.md` に写し、中身を書く
 3. [templates/ai-review-rules.yml](templates/ai-review-rules.yml) を `.github/ai-review-rules.yml` に写し、OK が要るファイルと部品、担当を回すときを書く。main に入るまでは、そのリポジトリの PR では判定できず、AI の判断で続く
-4. `label` を使うなら、そのラベルをリポジトリに作る。提案の issue に付ける「AI レビューの提案」のラベルは、作業する AI が最初の提案のときに作る
-5. 手で流す再レビューも使うなら、infra の役割の条件にリポジトリを足す PR を出し、SilMo さんが apply する。役割の権限を広げる変更なので、先に SilMo さんに相談する
-6. 作業する AI の決まりから [指摘を受けたとき](docs/handling-findings.md) にリンクする。新しいプロジェクトの文書の型と検査の一式は、dev-guideline の [templates/](https://github.com/silmo-yokohama/dev-guideline/blob/v1/templates/README.md) を写す
-7. 提案の issue の棚卸し（[提案の棚卸し](docs/handling-findings.md#提案の棚卸し)）を、週 1 回の定期の作業に足すよう SilMo さんに頼む
+4. main の守りで `review / review` を必須にするなら、[templates/ai-review-verdict.yml](templates/ai-review-verdict.yml) を `.github/workflows/ai-review-verdict.yml` に写す
+5. `label` を使うなら、そのラベルをリポジトリに作る。提案の issue に付ける「AI レビューの提案」のラベルは、作業する AI が最初の提案のときに作る
+6. 手で流す再レビューも使うなら、infra の役割の条件にリポジトリを足す PR を出し、SilMo さんが apply する。役割の権限を広げる変更なので、先に SilMo さんに相談する
+7. 作業する AI の決まりから [指摘を受けたとき](docs/handling-findings.md) にリンクする。新しいプロジェクトの文書の型と検査の一式は、dev-guideline の [templates/](https://github.com/silmo-yokohama/dev-guideline/blob/v1/templates/README.md) を写す
+8. 提案の issue の棚卸し（[提案の棚卸し](docs/handling-findings.md#提案の棚卸し)）を、週 1 回の定期の作業に足すよう SilMo さんに頼む
 
 ## 最初に一度だけする設定
 
