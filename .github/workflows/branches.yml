@@ -32,6 +32,6 @@ jobs:
       pull-requests: read
     steps:
       # dev-guideline の版を上げるときは、この SHA と注記を、review.yml のものと一緒に直す（README.md の版の決まり）
-      - uses: silmo-yokohama/dev-guideline/branches@49f82d17f608876e754854f8baa5a2f180a65686 # v1.0.20
+      - uses: silmo-yokohama/dev-guideline/branches@7030328bd45e0a4b9ce3cee0134957f748ab3cd7 # v1.0.21
         with:
           drop: ${{ inputs.drop }}
