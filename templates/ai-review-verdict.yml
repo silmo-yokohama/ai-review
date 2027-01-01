@@ -1,0 +1,31 @@
+# 仕様: https://github.com/silmo-yokohama/ai-review/blob/v1/README.md#判定を-main-の守りに伝える
+# AI レビューが動くたびに、開いている PR に「マージ可」かどうかの印を付ける。中身は silmo-yokohama/ai-review にある。
+# このファイルは .github/workflows/ai-review-verdict.yml に置く。main の守りで review / review を必須にしたリポジトリにだけ要る。
+# workflow_run は既定のブランチのこのファイルで動くので、PR からは変えられない
+name: AI review verdict
+
+on:
+  workflow_run:
+    workflows: [AI review]
+    # 始まったときにも動かし、レビューが終わるまでの間を「待ち」にする
+    types: [requested, completed]
+
+permissions: {}
+
+# 1 つずつ動かす。どの実行も全部の PR を見直すので、待っている実行が新しいものに置き換わってよい
+concurrency:
+  group: ai-review-verdict
+
+jobs:
+  verdict:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      statuses: write # 印を付ける
+    steps:
+      - uses: silmo-yokohama/ai-review/verdict@v1
+        with:
+          repository: ${{ github.repository }}
+          token: ${{ github.token }}

@@ -215,7 +215,7 @@ export const AI_REVIEW_RUN = / \/ (guideline|review)$/;
 
 /**
  * コミットの自動の検査をまとめる。待っているもの、落ちたものの名前を返す。
- * total は、AI レビューのほかに回った検査の数。飛ばされたものは数えない。0 なら合格にしない
+ * total は、AI レビュー（check run と、scripts/verdict.mjs が付ける印）のほかに回った検査の数。飛ばされたものは数えない。0 なら合格にしない
  * @returns {{passed: boolean, pending: string[], failed: string[], total: number}}
  */
 export function summarizeChecks(checkRuns, combinedStatus) {
@@ -238,7 +238,10 @@ export function summarizeChecks(checkRuns, combinedStatus) {
   const total =
     checkRuns.filter(
       (run) => !AI_REVIEW_RUN.test(run.name) && run.conclusion !== "skipped",
-    ).length + (combinedStatus?.statuses ?? []).length;
+    ).length +
+    (combinedStatus?.statuses ?? []).filter(
+      (status) => !AI_REVIEW_RUN.test(status.context),
+    ).length;
   return {
     passed: pending.length === 0 && failed.length === 0 && total > 0,
     pending,

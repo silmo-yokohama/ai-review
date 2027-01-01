@@ -1,0 +1,23 @@
+# 仕様: README.md#判定を-main-の守りに伝える
+# 開いている PR の最新のコミットに、AI レビューの判定を、必須の検査と同じ名前の印（commit status）で付ける。
+# 中身は、このリポジトリの同じ版の scripts/verdict.mjs。
+# 各リポジトリの .github/workflows/ai-review-verdict.yml（ひな形は templates/）から、版のタグで呼ぶ。
+name: AI review verdict
+description: AI レビューの判定を読み、PR の最新のコミットに合否の印を付ける
+
+inputs:
+  repository:
+    description: 対象のリポジトリ（owner/name）
+    required: true
+  token:
+    description: PR を読み、印を書く GitHub のトークン
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: node "${GITHUB_ACTION_PATH}/../scripts/verdict.mjs" "${REPOSITORY}"
+      env:
+        REPOSITORY: ${{ inputs.repository }}
+        GH_TOKEN: ${{ inputs.token }}
