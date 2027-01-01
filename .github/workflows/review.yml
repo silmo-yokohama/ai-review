@@ -53,7 +53,7 @@ jobs:
       # コミットの SHA で固定し、版を注記する。dev-guideline の版を上げるときは、この SHA と注記を、branches.yml のものと一緒に直す PR を出す（README.md の版の決まり）
       - name: 開発の共通の決まりを読む
         id: read
-        uses: silmo-yokohama/dev-guideline/review-input@49f82d17f608876e754854f8baa5a2f180a65686 # v1.0.20
+        uses: silmo-yokohama/dev-guideline/review-input@7030328bd45e0a4b9ce3cee0134957f748ab3cd7 # v1.0.21
 
   review:
     needs: guideline
